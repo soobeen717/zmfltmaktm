@@ -379,6 +379,12 @@ canvas {
   box-shadow: 0 2px 0 #762c3a;
 }
 
+.message-card button.home-button {
+  margin-left: 10px;
+  background: linear-gradient(180deg, #3f7694, #2b5876);
+  box-shadow: 0 4px 0 #102b44;
+}
+
 /* 하단 조작 안내 */
 
 .controls {

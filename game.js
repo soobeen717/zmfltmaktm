@@ -5,6 +5,8 @@
   const ctx = canvas.getContext("2d");
 
   const W = 960, H = 540, GROUND = 455, TOTAL_TIME = 90;
+  const UPPER_DECK_H = 74;
+  const UPPER_DECK_Y = GROUND - UPPER_DECK_H;
   const $ = id => document.getElementById(id);
 
   const ui = {
@@ -22,7 +24,8 @@
     endTitle: $("endTitle"),
     endMessage: $("endMessage"),
     finalScore: $("finalScore"),
-    restart: $("restartButton")
+    restart: $("restartButton"),
+    home: $("homeButton")
   };
 
   // 전환 오버레이 내부에 장애물 가이드 영역을 동적으로 확보
@@ -49,9 +52,11 @@
   let lives = 3;
   let round = 0;
   let worldOffset = 0;
+  let round2FallCount = 0;
 
-  let spawnTimer = 0.95;
-  let itemTimer = 6;
+  let spawnTimer = 1.05;
+  let itemTimer = 3.8;
+  let reindeerCooldown = 0;
   let transitionTimer = 0;
   let transitionKind = "round";
   let transitionIntroChanged = false;
@@ -94,7 +99,7 @@
   const roundTitles = [
     ["마을을 지나 지붕 위로!", "크리스마스 장식과 나무를 피해 달려!"],
     ["도심의 비상계단을 올라가자!", "움직이는 발판을 점프해 지붕까지 올라가!"],
-    ["FROST KING이 깨어났다!", "눈 언덕과 2단 점프로 장애물을 피하고 루돌프를 넘어가!"]
+    ["FROST KING이 깨어났다!", "넓어진 2층 평지와 비행 루돌프를 피해!"]
   ];
 
   const roundObstacleGuides = [
@@ -107,9 +112,9 @@
       { type: "gingerbread", name: "진저브레드 쿠키", tip: "발판 위 점프" }
     ],
     [
-      { type: "miniSnowman", name: "가시 눈사람", tip: "점프로 넘기" },
+      { type: "miniSnowman", name: "작은 눈사람", tip: "점프로 넘기" },
       { type: "snowball", name: "눈덩이", tip: "점프로 넘기" },
-      { type: "reindeer", name: "루돌프", tip: "눈 언덕 · 점프/슬라이드" },
+      { type: "reindeer", name: "2층 평지 & 비행 루돌프", tip: "우→좌 비행 회피" },
       { type: "iceWall", name: "얼음 성벽", tip: "2단 점프 돌파" }
     ]
   ];
@@ -117,7 +122,7 @@
   const roundHudNotes = [
     "장애물: 트리 · 오너먼트",
     "장애물: 양말 · 진저브레드 쿠키 (발판 위 점프)",
-    "장애물: 가시 눈사람 · 눈덩이 · 루돌프(눈 언덕/슬라이드) · 얼음 성벽(2단 점프)"
+    "장애물: 작은 눈사람 · 눈덩이 · 넓어진 2층 평지 & 비행 루돌프 · 얼음 성벽"
   ];
 
   const obstacleGuideCanvases = {};
@@ -157,7 +162,7 @@
   }
 
   function currentSpeed() {
-    return [830, 1180, 940][round];
+    return [830, 1180, 920][round];
   }
 
   function updateHud() {
@@ -227,9 +232,11 @@
     lives = 3;
     round = 0;
     worldOffset = 0;
+    round2FallCount = 0;
 
-    spawnTimer = 0.95;
-    itemTimer = 6;
+    spawnTimer = 1.05;
+    itemTimer = 3.8;
+    reindeerCooldown = 0;
     transitionTimer = 0;
     transitionKind = "round";
     transitionIntroChanged = false;
@@ -328,6 +335,9 @@
 
   function openRoundTransition(targetRound) {
     round = targetRound;
+    if (round === 1) {
+      round2FallCount = 0;
+    }
     state = "transition";
     transitionKind = "round";
     transitionIntroChanged = true;
@@ -341,7 +351,9 @@
 
     obstacles = [];
     items = [];
-    spawnTimer = round === 0 ? 0.95 : 1.25;
+    reindeerCooldown = 0;
+    spawnTimer = round === 0 ? 1.05 : 1.45;
+    itemTimer = 2.8;
 
     player.floorY = GROUND;
     player.y = GROUND - player.h;
@@ -376,6 +388,22 @@
     openRoundTransition(0);
 
     lastTime = performance.now();
+  }
+
+  // 처음 화면(타이틀)으로 돌아가기
+  function goHome() {
+    resetGame();
+    state = "menu";
+    keys.down = false;
+    obstacles = [];
+    items = [];
+    particles = [];
+    guideContainer.style.display = "none";
+    ui.transition.classList.add("hidden");
+    ui.end.classList.add("hidden");
+    ui.start.classList.remove("hidden");
+    ui.home.blur();
+    updateHud();
   }
 
   function showEnding() {
@@ -423,7 +451,16 @@
   }
 
   function jump() {
-    if (state !== "playing" || player.crouching) return;
+    if (state !== "playing") return;
+
+    // 점프 입력 시 슬라이드 상태 해제
+    if (player.crouching) {
+      player.crouching = false;
+      player.h = player.normalH;
+      if (player.onGround) {
+        player.y = player.floorY - player.h;
+      }
+    }
 
     if (player.onGround) {
       player.jumpsUsed = 0;
@@ -487,7 +524,50 @@
     finishGame(false);
   }
 
-  function isClearSpawnArea(x, y, w, h, padX = 110, padY = 55) {
+  function handleRound2Fall() {
+    if (state !== "playing") return;
+
+    round2FallCount++;
+    if (round2FallCount >= 2) {
+      fallGameOver();
+      return;
+    }
+
+    lives = Math.max(0, lives - 1);
+    updateHud();
+
+    if (lives <= 0) {
+      burst(player.x + 35, player.y + 35, "#d9efff", 22);
+      finishGame(false);
+      return;
+    }
+
+    const safePlatform =
+      platforms.find(p => p.x + p.w > player.x + 40 && p.x < W - 80) ||
+      platforms[0];
+
+    if (safePlatform) {
+      player.floorY = safePlatform.y;
+      player.platformId = safePlatform.id;
+    } else {
+      player.floorY = GROUND;
+      player.platformId = null;
+    }
+
+    player.h = player.normalH;
+    player.crouching = false;
+    player.y = player.floorY - player.h;
+    player.vy = 0;
+    player.onGround = true;
+    player.jumpsUsed = 0;
+    player.invincible = 1.2;
+    screenShake = 0.18;
+    flashTimer = 0.12;
+
+    burst(player.x + 35, player.y + 35, "#d9efff", 16);
+  }
+
+  function isClearSpawnArea(x, y, w, h, padX = 160, padY = 65) {
     for (const o of obstacles) {
       if (
         x - padX < o.x + o.w &&
@@ -513,7 +593,29 @@
     return true;
   }
 
-  // 장애물 생성
+  // 3라운드 오르막 → 넓어진 2층 평지 → 내리막 표면 높이 계산
+  function getUpperSnowSurfaceYAt(o, worldX) {
+    const startX = o.x;
+    const rampUpEnd = startX + o.rampUpW;
+    const deckEnd = rampUpEnd + o.deckW;
+    const endX = deckEnd + o.rampDownW;
+
+    if (worldX < startX || worldX > endX) return null;
+
+    if (worldX <= rampUpEnd) {
+      const t = Math.max(0, Math.min(1, (worldX - startX) / o.rampUpW));
+      return GROUND - UPPER_DECK_H * t;
+    }
+
+    if (worldX <= deckEnd) {
+      return UPPER_DECK_Y;
+    }
+
+    const t = Math.max(0, Math.min(1, (worldX - deckEnd) / o.rampDownW));
+    return UPPER_DECK_Y + UPPER_DECK_H * t;
+  }
+
+  // 장애물 생성 (루돌프는 화면에 1마리만 등장)
   function spawnObstacle() {
     const r = Math.random();
     let type;
@@ -523,13 +625,21 @@
     } else if (round === 1) {
       type = r < 0.5 ? "stocking" : "gingerbread";
     } else {
-      type = r < 0.24 ? "miniSnowman"
-        : r < 0.46 ? "snowball"
-        : r < 0.74 ? "reindeer"
-        : "iceWall";
+      const hasReindeer = obstacles.some(existing => existing.type === "reindeer");
+      const canSpawnReindeer = !boss.active && !hasReindeer && reindeerCooldown <= 0;
+
+      if (canSpawnReindeer && r < 0.45) {
+        type = "reindeer";
+      } else if (r < 0.65) {
+        type = "miniSnowman";
+      } else if (r < 0.85) {
+        type = "snowball";
+      } else {
+        type = "iceWall";
+      }
     }
 
-    const spawnX = round === 1 ? W + 60 : W + 150;
+    const spawnX = round === 1 ? W + 70 : W + 220;
 
     const o = {
       type,
@@ -544,7 +654,8 @@
       spikeTriggered: false,
       spikeTimer: 0,
       spikeHeight: 0,
-      platformId: null
+      platformId: null,
+      deckObstacle: null
     };
 
     if (round === 0) {
@@ -558,15 +669,15 @@
         o.y = GROUND - o.h;
       }
 
-      if (!isClearSpawnArea(o.x, o.y, o.w, o.h, 175, 80)) {
-        spawnTimer = 0.45;
+      if (!isClearSpawnArea(o.x, o.y, o.w, o.h, 235, 85)) {
+        spawnTimer = 0.55;
         return;
       }
     }
 
     if (round === 1) {
       const available = platforms.filter(p =>
-        p.x > player.x + 220 &&
+        p.x > player.x + 250 &&
         p.x < W - 40 &&
         !obstacles.some(existing => existing.platformId === p.id)
       );
@@ -575,7 +686,7 @@
         const p = available[Math.floor(Math.random() * available.length)];
 
         o.platformId = p.id;
-        o.x = p.x + random(75, 145);
+        o.x = p.x + random(85, 140);
         o.prevX = o.x;
 
         if (type === "stocking") {
@@ -588,7 +699,7 @@
           o.y = p.y - o.h;
         }
       } else {
-        spawnTimer = 0.5;
+        spawnTimer = 0.6;
         return;
       }
     }
@@ -603,86 +714,90 @@
         o.h = 74;
         o.y = GROUND - o.h;
       } else if (type === "reindeer") {
-        o.w = 122;
-        o.h = 72;
-        o.y = GROUND - 134;
+        // 오르막(110px) + 넓은 2층 평지(720px) + 내리막(110px)
+        const rampUpW = 110;
+        const deckW = 1260; // 루돌프와 눈덩이 간격 확보
+        const rampDownW = 110;
+        o.rampUpW = rampUpW;
+        o.deckW = deckW;
+        o.rampDownW = rampDownW;
+        o.w = rampUpW + deckW + rampDownW;
+        o.h = UPPER_DECK_H;
+        o.y = UPPER_DECK_Y;
+
+        // 2층 눈 장애물은 루돌프 뒤쪽(평지 뒷부분)에 배치
+        const obsW = 62;
+        const obsH = 54;
+        const obsLocalX = 1060;
+        o.deckObstacle = {
+          type: "snowball",
+          localX: obsLocalX,
+          w: obsW,
+          h: obsH,
+          y: UPPER_DECK_Y - obsH
+        };
+
+        // 2층 평지 상공에서 오른쪽에서 왼쪽으로 날아오는 단일 루돌프
+        o.reindeerW = 122;
+        o.reindeerH = 66;
+        o.reindeerStartOffsetX = 800;
+        o.reindeerSpeed = 240;
+        o.reindeerTravel = 0;
+        o.reindeerBaseY = UPPER_DECK_Y - 112; // 서 있으면 부딪히고 슬라이드하면 통과
+        o.reindeerX = o.x + o.reindeerStartOffsetX;
+        o.reindeerY = o.reindeerBaseY;
       } else {
         o.w = 148;
         o.h = 172;
         o.y = GROUND - o.h;
       }
 
-      const padX = type === "iceWall" ? 260 : type === "reindeer" ? 235 : 195;
+      const padX = type === "iceWall" ? 360 : type === "reindeer" ? 380 : 255;
       if (!isClearSpawnArea(o.x, o.y, o.w, o.h, padX, 95)) {
-        spawnTimer = 0.5;
+        spawnTimer = 0.6;
         return;
       }
 
-      obstacles.push(o);
-
-      // 루돌프 등장 시 발판으로 밟고 올라갈 수 있는 눈 언덕 생성
       if (type === "reindeer") {
-        const stepW = 112;
-        const stepH = 26;
-        const stepX = o.x + o.w + 78;
-        const stepY = GROUND - stepH;
-
-        obstacles.push({
-          type: "snowStep",
-          x: stepX,
-          prevX: stepX,
-          y: stepY,
-          w: stepW,
-          h: stepH,
-          passed: false,
-          phase: 0,
-          floorY: GROUND,
-          spikeTriggered: false,
-          spikeTimer: 0,
-          spikeHeight: 0,
-          platformId: null
-        });
+        reindeerCooldown = 6.5;
       }
-
-      return;
     }
 
     obstacles.push(o);
   }
 
+  // 아이템을 한 개씩 생성하되 등장 빈도만 높임
   function spawnItem() {
-    const types = ["heart", "shield", "star"];
-    const type = types[Math.floor(Math.random() * types.length)];
+    let type;
+    const r = Math.random();
+    if (lives < 3 && r < 0.52) type = "heart";
+    else if (r < 0.36) type = "heart";
+    else if (r < 0.7) type = "shield";
+    else type = "star";
 
     let floorY = GROUND;
-    let x = W + 150;
+    let x = W + 110;
     let platformId = null;
 
     if (round === 1 && platforms.length) {
       const available = platforms.filter(p =>
-        p.x > player.x + 220 &&
-        p.x < W - 40 &&
-        !obstacles.some(o => o.platformId === p.id) &&
+        p.x > player.x + 190 &&
+        p.x < W - 30 &&
         !items.some(existing => existing.platformId === p.id)
       );
 
       if (!available.length) {
-        itemTimer = 1.2;
+        itemTimer = 0.8;
         return;
       }
 
       const p = available[Math.floor(Math.random() * available.length)];
       floorY = p.y;
-      x = p.x + random(80, 145);
+      x = p.x + random(75, 145);
       platformId = p.id;
     }
 
-    const y = floorY - random(115, 150);
-
-    if (round !== 1 && !isClearSpawnArea(x, y, 42, 42, 155, 80)) {
-      itemTimer = 1.2;
-      return;
-    }
+    const y = floorY - random(92, 138);
 
     items.push({
       type,
@@ -702,6 +817,26 @@
       y: player.y + (player.crouching ? 4 : 9),
       w: player.w - 24,
       h: player.h - (player.crouching ? 8 : 15)
+    };
+  }
+
+  function getDeckObstacleWorldX(o, baseX) {
+    if (!o.deckObstacle) return null;
+    return baseX + o.rampUpW + o.deckObstacle.localX;
+  }
+
+  // 오른쪽(큰 X)에서 왼쪽(작은 X)으로 날아오는 단일 루돌프 위치 계산
+  function getReindeerPosAt(o, baseX, phase) {
+    const startOff = o.reindeerStartOffsetX ?? ((o.rampUpW ?? 110) + (o.deckW ?? 720) - 30);
+    const travel = o.reindeerTravel ?? 0;
+    const by = o.reindeerBaseY ?? (UPPER_DECK_Y - 112);
+
+    const rx = baseX + startOff - travel;
+    const ry = by + Math.sin(phase * 1.4) * 12;
+
+    return {
+      x: rx,
+      y: ry
     };
   }
 
@@ -735,10 +870,30 @@
     }
 
     if (o.type === "reindeer") {
-      return { x: x + 16, y: o.y + 12, w: o.w - 32, h: o.h - 18 };
+      const pos = getReindeerPosAt(o, x, o.phase);
+      const rw = o.reindeerW ?? 122;
+      const rh = o.reindeerH ?? 66;
+      return {
+        x: pos.x + 14,
+        y: pos.y + 12,
+        w: rw - 28,
+        h: rh - 22
+      };
     }
 
     return { x: x + 10, y: o.y + 10, w: o.w - 20, h: o.h - 10 };
+  }
+
+  function deckObstacleBoxAt(o, x) {
+    const d = o.deckObstacle;
+    if (!d) return null;
+    const ox = getDeckObstacleWorldX(o, x);
+    return {
+      x: ox + 8,
+      y: d.y + 8,
+      w: d.w - 16,
+      h: d.h - 10
+    };
   }
 
   function overlaps(a, b) {
@@ -767,6 +922,24 @@
     };
   }
 
+  function sweptDeckObstacleBox(o) {
+    const current = deckObstacleBoxAt(o, o.x);
+    const previous = deckObstacleBoxAt(o, o.prevX);
+    if (!current || !previous) return null;
+
+    const left = Math.min(previous.x, current.x);
+    const right = Math.max(previous.x + previous.w, current.x + current.w);
+    const top = Math.min(previous.y, current.y);
+    const bottom = Math.max(previous.y + previous.h, current.y + current.h);
+
+    return {
+      x: left,
+      y: top,
+      w: right - left,
+      h: bottom - top
+    };
+  }
+
   // 보스
   function startBoss() {
     if (boss.active) return;
@@ -778,7 +951,7 @@
     boss.appearUntil = elapsed + random(7.5, 9.5);
 
     obstacles = [];
-    spawnTimer = 1.9;
+    spawnTimer = 2.1;
   }
 
   function updateBoss(dt) {
@@ -874,17 +1047,16 @@
     return null;
   }
 
-  function findSnowStepUnderPlayer(prevBottom, currBottom) {
-    const footLeft = player.x + 10;
-    const footRight = player.x + player.w - 10;
+  function findUpperSnowSurfaceUnderPlayer(prevBottom, currBottom) {
+    const centerX = player.x + player.w * 0.5;
 
     for (const o of obstacles) {
-      if (o.type !== "snowStep") continue;
-      const horizontalOverlap = footRight > o.x && footLeft < o.x + o.w;
-      const crossedTop = prevBottom <= o.y + 18 && currBottom >= o.y - 2 && currBottom <= o.y + 38;
+      if (o.type !== "reindeer") continue;
+      const surfY = getUpperSnowSurfaceYAt(o, centerX);
+      if (surfY === null || surfY >= GROUND - 1) continue;
 
-      if (horizontalOverlap && crossedTop) {
-        return o;
+      if (prevBottom <= surfY + 26 && currBottom >= surfY - 3 && currBottom <= surfY + 46) {
+        return surfY;
       }
     }
 
@@ -923,7 +1095,7 @@
         const platform = platforms.find(p => p.id === item.platformId);
 
         if (platform) {
-          item.y = platform.y - 125;
+          item.y = platform.y - 115;
         }
       }
     }
@@ -975,23 +1147,25 @@
         player.floorY = currentPlatform.y;
         player.y = currentPlatform.y - player.h;
       }
-    } else if (round === 2 && player.onGround && player.floorY < GROUND) {
-      const footLeft = player.x + 10;
-      const footRight = player.x + player.w - 10;
-      const currentStep = obstacles.find(
-        o => o.type === "snowStep" && Math.abs(o.y - player.floorY) < 2
-      );
+    } else if (round === 2 && player.onGround) {
+      const centerX = player.x + player.w * 0.5;
+      let nextFloorY = GROUND;
 
-      if (
-        !currentStep ||
-        footRight <= currentStep.x ||
-        footLeft >= currentStep.x + currentStep.w
-      ) {
+      for (const o of obstacles) {
+        if (o.type !== "reindeer") continue;
+        const surfY = getUpperSnowSurfaceYAt(o, centerX);
+        if (surfY !== null && surfY < nextFloorY) {
+          nextFloorY = surfY;
+        }
+      }
+
+      if (nextFloorY > player.floorY + 2) {
         player.onGround = false;
-        player.floorY = GROUND;
-        player.vy = Math.max(player.vy, 30);
+        player.floorY = nextFloorY;
+        player.vy = Math.max(player.vy, 40);
       } else {
-        player.y = currentStep.y - player.h;
+        player.floorY = nextFloorY;
+        player.y = player.floorY - player.h;
       }
     }
 
@@ -1016,13 +1190,13 @@
             player.jumpsUsed = 0;
           }
         } else {
-          const stepLanding = round === 2 ? findSnowStepUnderPlayer(prevBottom, currBottom) : null;
+          const upperSurfY = round === 2 ? findUpperSnowSurfaceUnderPlayer(prevBottom, currBottom) : null;
 
-          if (stepLanding) {
-            player.y = stepLanding.y - player.h;
+          if (upperSurfY !== null) {
+            player.y = upperSurfY - player.h;
             player.vy = 0;
             player.onGround = true;
-            player.floorY = stepLanding.y;
+            player.floorY = upperSurfY;
             player.platformId = null;
             player.jumpsUsed = 0;
           } else if (currBottom >= GROUND) {
@@ -1041,7 +1215,7 @@
     }
 
     if (round === 1 && player.y > H + 10) {
-      fallGameOver();
+      handleRound2Fall();
       return;
     }
 
@@ -1055,18 +1229,17 @@
 
       if (round !== 1) {
         o.x -= currentSpeed() * dt;
+        if (o.type === "reindeer") {
+          o.reindeerTravel = (o.reindeerTravel ?? 0) + (o.reindeerSpeed ?? 240) * dt;
+          const pos = getReindeerPosAt(o, o.x, o.phase);
+          o.reindeerX = pos.x;
+          o.reindeerY = pos.y;
+        }
       }
 
       o.phase += dt * 5;
 
-      if (o.type === "snowStep") {
-        if (!o.passed && o.x + o.w < player.x) {
-          o.passed = true;
-          score += 10;
-        }
-        continue;
-      }
-
+      // 기습 돌출 연출은 작은 눈사람(miniSnowman)에만 적용
       if (o.type === "miniSnowman") {
         if (!o.spikeTriggered && o.x < player.x + 255) {
           o.spikeTriggered = true;
@@ -1095,8 +1268,9 @@
       }
 
       const collisionBox = sweptObstacleBox(o);
+      const deckCollisionBox = o.type === "reindeer" ? sweptDeckObstacleBox(o) : null;
 
-      if (overlaps(playerBox(), collisionBox)) {
+      if (overlaps(playerBox(), collisionBox) || (deckCollisionBox && overlaps(playerBox(), deckCollisionBox))) {
         if (round === 1) {
           const platform = platforms.find(p => p.id === o.platformId);
 
@@ -1110,7 +1284,7 @@
       }
     }
 
-    obstacles = obstacles.filter(o => o.x + o.w > -90);
+    obstacles = obstacles.filter(o => o.x + o.w > -140);
   }
 
   function updateItems(dt) {
@@ -1130,14 +1304,18 @@
 
       if (overlaps(playerBox(), box)) {
         if (item.type === "heart") {
-          lives = Math.min(3, lives + 1);
-          score += 35;
+          if (lives < 3) {
+            lives += 1;
+            score += 45;
+          } else {
+            score += 200; // 생명이 가득 차 있으면 점수로 전환
+          }
         } else if (item.type === "shield") {
-          player.shield = 5;
-          score += 35;
+          player.shield = 6;
+          score += 40;
           burst(player.x + 35, player.y + 35, "#8ce8ff", 18);
         } else if (item.type === "star") {
-          score += 150;
+          score += 160;
         }
 
         item.collected = true;
@@ -1225,6 +1403,7 @@
     if (state !== "playing") return;
 
     elapsed += dt;
+    reindeerCooldown = Math.max(0, reindeerCooldown - dt);
 
     if (round === 0 && elapsed >= 25) {
       enterNextRound();
@@ -1298,23 +1477,24 @@
           spawnObstacle();
         }
 
-        const intervals = [1.2, 1.2, 1.15];
-        spawnTimer = random(intervals[round], intervals[round] + 0.3);
+        const intervals = [1.45, 1.45, 1.75];
+        spawnTimer = random(intervals[round], intervals[round] + 0.45);
       }
     } else {
       spawnTimer -= dt;
 
       if (spawnTimer <= 0) {
         spawnObstacle();
-        spawnTimer = random(1.45, 2.05);
+        spawnTimer = random(1.65, 2.25);
       }
     }
 
+    // 아이템을 한 개씩 생성하되 등장 주기만 단축
     itemTimer -= dt;
 
     if (itemTimer <= 0) {
       spawnItem();
-      itemTimer = random(8.5, 11.5);
+      itemTimer = random(4.5, 6.2);
     }
 
     updateObstacles(dt);
@@ -1341,17 +1521,16 @@
       gradient.addColorStop(0, "#243e69");
       gradient.addColorStop(1, "#91b5d6");
     } else {
-      gradient.addColorStop(0, "#090f24");
-      gradient.addColorStop(0.65, "#192647");
-      gradient.addColorStop(1, "#2f4369");
+      gradient.addColorStop(0, "#070c1c");
+      gradient.addColorStop(0.65, "#121d38");
+      gradient.addColorStop(1, "#223354");
     }
 
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, W, H);
 
-    // 초승달 표현: 바깥 달 원과 겹치는 하늘색 원으로 초승달 모양을 만듦
-    const crescentMaskColor = round === 0 ? "#182b47" : round === 2 ? "#111b36" : "#446a9c";
-    ctx.fillStyle = round === 0 ? "#f0d798" : round === 2 ? "#e2ecff" : "#ffe9b3";
+    const crescentMaskColor = round === 0 ? "#182b47" : round === 2 ? "#0d162c" : "#446a9c";
+    ctx.fillStyle = round === 0 ? "#f0d798" : round === 2 ? "#dce8ff" : "#ffe9b3";
     ctx.beginPath();
     ctx.arc(790, 86, 34, 0, Math.PI * 2);
     ctx.fill();
@@ -1407,10 +1586,10 @@
 
   // 눈밭 바닥
   function drawSnowGround() {
-    ctx.fillStyle = round === 0 ? "#8fa8c2" : round === 2 ? "#7590b0" : "#eaf3ff";
+    ctx.fillStyle = round === 0 ? "#8fa8c2" : round === 2 ? "#7a95b5" : "#eaf3ff";
     ctx.fillRect(0, GROUND, W, H - GROUND);
 
-    ctx.fillStyle = round === 0 ? "#6583a3" : round === 2 ? "#4a6382" : "#b8d2ee";
+    ctx.fillStyle = round === 0 ? "#6583a3" : round === 2 ? "#4e6887" : "#b8d2ee";
     ctx.fillRect(0, GROUND + 12, W, 8);
   }
 
@@ -1615,7 +1794,7 @@
     }
   }
 
-  // 3라운드: 하늘 전반에 골고루 배치되는 구름
+  // 3라운드: 어두운 배경과 구름
   function drawSkyBackground() {
     drawSky();
 
@@ -1641,13 +1820,13 @@
     ctx.translate(x, y);
     ctx.scale(scale, scale);
 
-    ctx.fillStyle = "#7a93b3";
+    ctx.fillStyle = "#1a2436";
     ctx.fillRect(0, 18, 110, 25);
     ctx.fillRect(18, 3, 34, 30);
     ctx.fillRect(48, 0, 38, 35);
     ctx.fillRect(75, 13, 25, 25);
 
-    ctx.fillStyle = "#9eb5d1";
+    ctx.fillStyle = "#26344d";
     ctx.fillRect(9, 20, 90, 14);
     ctx.fillRect(24, 8, 23, 16);
     ctx.fillRect(54, 6, 25, 18);
@@ -1877,27 +2056,37 @@
     ctx.ellipse(x + 38, y + 62 + bob, 26, 20, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = "#c8dfef";
+    ctx.fillStyle = "#e8f4fc";
     ctx.beginPath();
     ctx.arc(x + 38, y + 32 + bob, 19, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = "#ff4655";
-    ctx.fillRect(x + 30, y + 27 + bob, 5, 5);
-    ctx.fillRect(x + 42, y + 27 + bob, 5, 5);
+    // 작은 눈사람 눈 흰자 + 눈동자
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(x + 33, y + 29 + bob, 4.2, 0, Math.PI * 2);
+    ctx.arc(x + 45, y + 29 + bob, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#182232";
+    ctx.beginPath();
+    ctx.arc(x + 33.5, y + 29.5 + bob, 2.1, 0, Math.PI * 2);
+    ctx.arc(x + 45.5, y + 29.5 + bob, 2.1, 0, Math.PI * 2);
+    ctx.fill();
 
     ctx.fillStyle = "#d96b38";
     ctx.beginPath();
-    ctx.moveTo(x + 38, y + 32 + bob);
-    ctx.lineTo(x + 51, y + 36 + bob);
-    ctx.lineTo(x + 38, y + 39 + bob);
+    ctx.moveTo(x + 38, y + 33 + bob);
+    ctx.lineTo(x + 51, y + 37 + bob);
+    ctx.lineTo(x + 38, y + 40 + bob);
     ctx.closePath();
     ctx.fill();
 
+    // 작은 눈사람 전용 기습 고드름 연출
     if (o.spikeHeight > 1) {
       const h = o.spikeHeight;
       const sx = x + 38;
-      const baseY = y + 17 + bob;
+      const baseY = y + 15 + bob;
       const tipY = baseY - h;
 
       ctx.globalAlpha = Math.min(1, h / 24);
@@ -1918,87 +2107,128 @@
     ctx.restore();
   }
 
-  function drawSnowStep(o) {
-    const x = o.x, y = o.y;
+  // 2층 평지 위 눈 장애물 렌더 (루돌프 뒤에 배치)
+  function drawDeckObstacle(o) {
+    const d = o.deckObstacle;
+    if (!d) return;
+    const x = getDeckObstacleWorldX(o, o.x);
+    const y = d.y;
 
     ctx.save();
-
-    ctx.fillStyle = "#567496";
+    ctx.fillStyle = "#9ec4e8";
     ctx.beginPath();
-    ctx.roundRect(x, y + 6, o.w, o.h - 6, [12, 12, 4, 4]);
+    ctx.arc(x + d.w * 0.54, y + d.h * 0.56, d.w * 0.42, 0, Math.PI * 2);
     ctx.fill();
-
-    ctx.fillStyle = "#dceeff";
+    ctx.fillStyle = "#edf7ff";
     ctx.beginPath();
-    ctx.roundRect(x + 2, y, o.w - 4, 11, [9, 9, 4, 4]);
+    ctx.arc(x + d.w * 0.4, y + d.h * 0.4, d.w * 0.28, 0, Math.PI * 2);
     ctx.fill();
-
-    ctx.strokeStyle = "#95bde0";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(x + 2, y + 1, o.w - 4, o.h - 2);
-
     ctx.restore();
   }
 
-  function drawReindeer(o) {
-    const bob = Math.sin(o.phase) * 2;
+  // 3라운드 넓어진 2층 평지 + 단일 루돌프(작은 눈사람 스타일 눈, 2층 눈 장애물은 루돌프 뒤)
+  function drawUpperDeckAndReindeer(o) {
+    const startX = o.x;
+    const rampUpEnd = startX + o.rampUpW;
+    const deckEnd = rampUpEnd + o.deckW;
+    const endX = deckEnd + o.rampDownW;
 
     ctx.save();
-    ctx.translate(o.x + o.w, o.y + bob);
-    ctx.scale(-1, 1);
 
-    ctx.strokeStyle = "#4d2b1e";
-    ctx.lineWidth = 7;
-    ctx.lineCap = "round";
+    ctx.fillStyle = "#5c7a9c";
     ctx.beginPath();
-    ctx.moveTo(35, 42); ctx.lineTo(31, 64);
-    ctx.moveTo(63, 42); ctx.lineTo(66, 64);
-    ctx.moveTo(88, 39); ctx.lineTo(95, 60);
+    ctx.moveTo(startX, GROUND);
+    ctx.lineTo(rampUpEnd, UPPER_DECK_Y);
+    ctx.lineTo(deckEnd, UPPER_DECK_Y);
+    ctx.lineTo(endX, GROUND);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = "#e6f4ff";
+    ctx.lineWidth = 5;
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(startX, GROUND);
+    ctx.lineTo(rampUpEnd, UPPER_DECK_Y);
+    ctx.lineTo(deckEnd, UPPER_DECK_Y);
+    ctx.lineTo(endX, GROUND);
     ctx.stroke();
 
-    ctx.fillStyle = "#1f1c26";
-    ctx.fillRect(25, 60, 12, 6);
-    ctx.fillRect(60, 60, 12, 6);
-    ctx.fillRect(90, 57, 12, 6);
+    ctx.strokeStyle = "#9bc5e8";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(rampUpEnd + 6, UPPER_DECK_Y + 9);
+    ctx.lineTo(deckEnd - 6, UPPER_DECK_Y + 9);
+    ctx.stroke();
 
+    ctx.restore();
+
+    drawDeckObstacle(o);
+
+    // 단일 루돌프 1마리만 렌더
+    const pos = getReindeerPosAt(o, o.x, o.phase);
+    const rx = pos.x;
+    const ry = pos.y;
+    const legSwing = Math.sin(o.phase * 2.5) * 7;
+
+    ctx.save();
+    ctx.translate(rx, ry);
+
+    // 뒷다리 및 앞다리
+    ctx.strokeStyle = "#4d2b1e";
+    ctx.lineWidth = 6.5;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(78, 42); ctx.lineTo(96, 50 + legSwing * 0.45);
+    ctx.moveTo(52, 42); ctx.lineTo(64, 54 - legSwing * 0.45);
+    ctx.moveTo(28, 39); ctx.lineTo(12, 46 + legSwing * 0.5);
+    ctx.stroke();
+
+    // 몸통
     ctx.fillStyle = "#8f5332";
     ctx.beginPath();
-    ctx.ellipse(56, 36, 40, 19, -0.04, 0, Math.PI * 2);
+    ctx.ellipse(62, 36, 40, 19, 0.04, 0, Math.PI * 2);
     ctx.fill();
 
+    // 배 부분
     ctx.fillStyle = "#d9b489";
     ctx.beginPath();
-    ctx.ellipse(45, 39, 20, 10, 0, 0, Math.PI * 2);
+    ctx.ellipse(72, 39, 20, 10, 0, 0, Math.PI * 2);
     ctx.fill();
 
+    // 머리 (왼쪽 방향)
     ctx.fillStyle = "#7d452a";
     ctx.beginPath();
-    ctx.ellipse(91, 25, 17, 18, -0.25, 0, Math.PI * 2);
+    ctx.ellipse(27, 25, 17, 18, 0.25, 0, Math.PI * 2);
     ctx.fill();
 
+    // 주둥이
     ctx.fillStyle = "#d6b892";
     ctx.beginPath();
-    ctx.ellipse(103, 34, 13, 8, 0.1, 0, Math.PI * 2);
+    ctx.ellipse(15, 34, 13, 8, -0.1, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = "#ff3b47";
+    // 루돌프 눈 (검은 점)
+    ctx.fillStyle = "#182232";
     ctx.beginPath();
-    ctx.arc(98, 20, 3.2, 0, Math.PI * 2);
+    ctx.arc(21, 21, 3.2, 0, Math.PI * 2);
     ctx.fill();
 
+    // 빨간 코
     ctx.fillStyle = "#ff2938";
     ctx.shadowColor = "#ff2938";
     ctx.shadowBlur = 12;
     ctx.beginPath();
-    ctx.arc(115, 32, 7, 0, Math.PI * 2);
+    ctx.arc(3, 32, 7, 0, Math.PI * 2);
     ctx.fill();
 
+    // 뿔
     ctx.shadowBlur = 0;
     ctx.strokeStyle = "#d9c4a3";
     ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.moveTo(88, 13); ctx.lineTo(83, 1); ctx.lineTo(74, -4);
-    ctx.moveTo(84, 5); ctx.lineTo(94, -4);
+    ctx.moveTo(30, 13); ctx.lineTo(35, 1); ctx.lineTo(44, -4);
+    ctx.moveTo(34, 5); ctx.lineTo(24, -4);
     ctx.stroke();
 
     ctx.restore();
@@ -2059,12 +2289,11 @@
     else if (o.type === "gingerbread") drawGingerbread(o);
     else if (o.type === "snowball") drawSnowball(o);
     else if (o.type === "miniSnowman") drawMiniSnowman(o);
-    else if (o.type === "snowStep") drawSnowStep(o);
-    else if (o.type === "reindeer") drawReindeer(o);
+    else if (o.type === "reindeer") drawUpperDeckAndReindeer(o);
     else if (o.type === "iceWall") drawIceWall(o);
   }
 
-  // 각 장애물 이미지를 오프스크린 캔버스에 즉시 생성
+  // 각 장애물 이미지를 오프스크린 캔버스에 생성
   function buildObstacleGuideImages() {
     const allTypes = ["tree", "ornament", "stocking", "gingerbread", "miniSnowman", "snowball", "reindeer", "iceWall"];
 
@@ -2119,18 +2348,18 @@
         p.stroke();
         p.fillStyle = "#67e0d2"; p.fillRect(13, 29, 22, 4.5);
       } else if (type === "miniSnowman") {
-        p.translate(38, 12);
+        p.translate(38, 14);
         p.scale(0.82, 0.82);
         p.fillStyle = "#6987a8";
         p.beginPath(); p.ellipse(38, 62, 26, 20, 0, 0, Math.PI * 2); p.fill();
-        p.fillStyle = "#c8dfef";
+        p.fillStyle = "#e8f4fc";
         p.beginPath(); p.arc(38, 32, 19, 0, Math.PI * 2); p.fill();
-        p.fillStyle = "#ff4655";
-        p.fillRect(30, 27, 5, 5); p.fillRect(42, 27, 5, 5);
+        p.fillStyle = "#ffffff";
+        p.beginPath(); p.arc(33, 29, 4.2, 0, Math.PI * 2); p.arc(45, 29, 4.2, 0, Math.PI * 2); p.fill();
+        p.fillStyle = "#182232";
+        p.beginPath(); p.arc(33.5, 29.5, 2.1, 0, Math.PI * 2); p.arc(45.5, 29.5, 2.1, 0, Math.PI * 2); p.fill();
         p.fillStyle = "#d96b38";
-        p.beginPath(); p.moveTo(38, 32); p.lineTo(51, 36); p.lineTo(38, 39); p.closePath(); p.fill();
-        p.fillStyle = "#3c9ac7"; p.strokeStyle = "#dff7ff"; p.lineWidth = 2;
-        p.beginPath(); p.moveTo(22, 17); p.lineTo(36, -6); p.lineTo(52, 17); p.closePath(); p.fill(); p.stroke();
+        p.beginPath(); p.moveTo(38, 33); p.lineTo(51, 37); p.lineTo(38, 40); p.closePath(); p.fill();
       } else if (type === "snowball") {
         p.translate(36, 14);
         p.scale(0.78, 0.78);
@@ -2139,15 +2368,33 @@
         p.fillStyle = "#edf7ff";
         p.beginPath(); p.arc(30, 26, 25, 0, Math.PI * 2); p.fill();
       } else if (type === "reindeer") {
-        p.translate(106, 22);
-        p.scale(-0.62, 0.62);
+        p.fillStyle = "#5c7a9c";
+        p.beginPath();
+        p.moveTo(6, 84); p.lineTo(24, 64); p.lineTo(116, 64); p.lineTo(134, 84);
+        p.closePath(); p.fill();
+        p.strokeStyle = "#e6f4ff"; p.lineWidth = 3;
+        p.beginPath();
+        p.moveTo(6, 84); p.lineTo(24, 64); p.lineTo(116, 64); p.lineTo(134, 84);
+        p.stroke();
+
+        p.save();
+        p.translate(34, 10);
+        p.scale(0.38, 0.38);
         p.strokeStyle = "#4d2b1e"; p.lineWidth = 7; p.lineCap = "round";
-        p.beginPath(); p.moveTo(35, 42); p.lineTo(31, 64); p.moveTo(63, 42); p.lineTo(66, 64); p.moveTo(88, 39); p.lineTo(95, 60); p.stroke();
-        p.fillStyle = "#8f5332"; p.beginPath(); p.ellipse(56, 36, 40, 19, -0.04, 0, Math.PI * 2); p.fill();
-        p.fillStyle = "#7d452a"; p.beginPath(); p.ellipse(91, 25, 17, 18, -0.25, 0, Math.PI * 2); p.fill();
-        p.fillStyle = "#ff2938"; p.beginPath(); p.arc(115, 32, 7, 0, Math.PI * 2); p.fill();
+        p.beginPath();
+        p.moveTo(78, 42); p.lineTo(96, 50);
+        p.moveTo(28, 39); p.lineTo(12, 46);
+        p.stroke();
+        p.fillStyle = "#8f5332"; p.beginPath(); p.ellipse(62, 36, 40, 19, 0.04, 0, Math.PI * 2); p.fill();
+        p.fillStyle = "#7d452a"; p.beginPath(); p.ellipse(27, 25, 17, 18, 0.25, 0, Math.PI * 2); p.fill();
+        p.fillStyle = "#182232"; p.beginPath(); p.arc(21, 21, 3.2, 0, Math.PI * 2); p.fill();
+        p.fillStyle = "#ff2938"; p.beginPath(); p.arc(3, 32, 7, 0, Math.PI * 2); p.fill();
         p.strokeStyle = "#d9c4a3"; p.lineWidth = 4;
-        p.beginPath(); p.moveTo(88, 13); p.lineTo(83, 1); p.lineTo(74, -4); p.moveTo(84, 5); p.lineTo(94, -4); p.stroke();
+        p.beginPath();
+        p.moveTo(30, 13); p.lineTo(35, 1); p.lineTo(44, -4);
+        p.moveTo(34, 5); p.lineTo(24, -4);
+        p.stroke();
+        p.restore();
       } else if (type === "iceWall") {
         p.translate(30, 8);
         p.scale(0.52, 0.48);
@@ -2165,7 +2412,7 @@
     }
   }
 
-  // 위협적인 분위기의 거대 얼음 보스(FROST KING)
+  // 위협적인 분위기의 거대 얼음 보스(FROST KING) - 빙하 청백색 눈
   function drawGiantSnowman() {
     if (!boss.active || boss.defeated) return;
 
@@ -2176,7 +2423,7 @@
     ctx.translate(x, y);
 
     const aura = ctx.createRadialGradient(0, 50, 20, 0, 50, 205);
-    aura.addColorStop(0, `rgba(220, 38, 68, ${pulse * 0.28})`);
+    aura.addColorStop(0, `rgba(125, 205, 245, ${pulse * 0.28})`);
     aura.addColorStop(0.55, `rgba(48, 92, 148, ${pulse * 0.26})`);
     aura.addColorStop(1, "rgba(10, 16, 32, 0)");
 
@@ -2291,15 +2538,15 @@
     ctx.lineTo(14, -8);
     ctx.stroke();
 
-    ctx.shadowColor = "#ff1e38";
-    ctx.shadowBlur = 22;
-    ctx.fillStyle = "#ff243b";
+    ctx.shadowColor = "#7ce0ff";
+    ctx.shadowBlur = 20;
+    ctx.fillStyle = "#a8ecff";
     ctx.beginPath();
     ctx.ellipse(-22, 0, 10, 6.5, 0.14, 0, Math.PI * 2);
     ctx.ellipse(22, 0, 10, 6.5, -0.14, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = "#ffe5e8";
+    ctx.fillStyle = "#f2fbff";
     ctx.beginPath();
     ctx.arc(-22, 0, 2.8, 0, Math.PI * 2);
     ctx.arc(22, 0, 2.8, 0, Math.PI * 2);
@@ -2334,9 +2581,9 @@
     ctx.textAlign = "center";
     ctx.font = "bold 21px sans-serif";
     ctx.lineWidth = 4;
-    ctx.strokeStyle = "#120912";
+    ctx.strokeStyle = "#0c1524";
     ctx.strokeText("FROST KING", x, y - 134);
-    ctx.fillStyle = "#ff7a88";
+    ctx.fillStyle = "#bfeaff";
     ctx.fillText("FROST KING", x, y - 134);
   }
 
@@ -2350,28 +2597,28 @@
     ctx.save();
     ctx.setLineDash([10, 8]);
     ctx.lineWidth = 4;
-    ctx.strokeStyle = `rgba(255, 72, 92, ${pulse})`;
+    ctx.strokeStyle = `rgba(145, 224, 255, ${pulse})`;
     ctx.beginPath();
     ctx.moveTo(originX, originY);
     ctx.lineTo(boss.aimX, boss.aimY);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    ctx.fillStyle = `rgba(255, 58, 82, ${pulse})`;
+    ctx.fillStyle = `rgba(120, 214, 255, ${pulse})`;
     ctx.beginPath();
     ctx.arc(boss.aimX, boss.aimY, 18, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.strokeStyle = "#ffd6dc";
+    ctx.strokeStyle = "#e8f9ff";
     ctx.lineWidth = 3;
     ctx.stroke();
 
     ctx.font = "bold 16px sans-serif";
     ctx.textAlign = "center";
     ctx.lineWidth = 4;
-    ctx.strokeStyle = "#210912";
+    ctx.strokeStyle = "#0b1526";
     ctx.strokeText("위험 조준! 즉시 회피하세요", boss.aimX, boss.aimY - 28);
-    ctx.fillStyle = "#ff9ea8";
+    ctx.fillStyle = "#d4f3ff";
     ctx.fillText("위험 조준! 즉시 회피하세요", boss.aimX, boss.aimY - 28);
 
     ctx.restore();
@@ -2386,10 +2633,10 @@
     ctx.translate(shot.x, shot.y);
     ctx.rotate(shot.rotation);
 
-    ctx.shadowColor = "#ff3b56";
+    ctx.shadowColor = "#68dcff";
     ctx.shadowBlur = 20;
     ctx.fillStyle = "#9ad8f5";
-    ctx.strokeStyle = "#ff6b7d";
+    ctx.strokeStyle = "#e6f9ff";
     ctx.lineWidth = 3;
 
     ctx.beginPath();
@@ -2422,8 +2669,8 @@
     ctx.fillStyle = fog;
     ctx.fillRect(0, 0, W, H);
 
-    ctx.globalAlpha = 0.78;
-    ctx.strokeStyle = "#e9f4ff";
+    ctx.globalAlpha = 0.85;
+    ctx.strokeStyle = "#ffffff";
     ctx.lineWidth = 3;
 
     const time = performance.now() * 0.9;
@@ -2540,11 +2787,12 @@
     ctx.restore();
   }
 
+  // 흰 눈
   function drawSnow() {
     ctx.fillStyle = "#ffffff";
 
     for (const flake of snow) {
-      ctx.globalAlpha = 0.55 + flake.size * 0.12;
+      ctx.globalAlpha = 0.65 + flake.size * 0.1;
       ctx.fillRect(flake.x, flake.y, flake.size, flake.size);
     }
 
@@ -2571,7 +2819,7 @@
       ctx.fillText(`보호막 ${player.shield.toFixed(1)}초`, W - 20, 32);
     } else {
       ctx.fillStyle = "#dce9f7";
-      ctx.fillText("보호막 아이템을 획득하세요", W - 20, 32);
+      ctx.fillText("♥ 생명 · 보호막 아이템을 챙기세요", W - 20, 32);
     }
 
     if (round === 1) {
@@ -2608,8 +2856,8 @@
     if (round === 2 && boss.blizzard) {
       ctx.textAlign = "center";
       ctx.font = "bold 25px sans-serif";
-      ctx.fillStyle = "#ff9ea8";
-      ctx.strokeStyle = "#190c18";
+      ctx.fillStyle = "#d4f3ff";
+      ctx.strokeStyle = "#0b1526";
       ctx.lineWidth = 4;
       ctx.strokeText("얼음 폭풍이 몰아친다!", W / 2, 85);
       ctx.fillText("얼음 폭풍이 몰아친다!", W / 2, 85);
@@ -2758,7 +3006,6 @@
     drawPineTree(55, 286, 1.05);
     drawPineTree(865, 295, 0.95);
 
-    // 썰매
     ctx.save();
 
     ctx.fillStyle = "#8f263c";
@@ -2785,7 +3032,6 @@
     const bob = Math.sin(endingTimer * 3) * 2;
     drawSantaCharacter(490, 215 + bob);
 
-    // 선물 상자는 썰매 앞쪽·우측 영역에 쌓여 산타 얼굴(x:490~626, y:215~320)을 가리지 않도록 배치
     const gifts = [
       { x: 325, y: 300, delay: 0.2, scale: 0.78 },
       { x: 386, y: 302, delay: 0.45, scale: 0.75 },
@@ -2965,6 +3211,7 @@
 
   ui.start.addEventListener("click", startGame);
   ui.restart.addEventListener("click", startGame);
+  ui.home.addEventListener("click", goHome);
 
   // 게임 루프
   function loop(timestamp) {
