@@ -25,6 +25,23 @@
     restart: $("restartButton")
   };
 
+  // 전환 오버레이 내부에 장애물 가이드 영역을 동적으로 확보
+  const guideContainer = document.createElement("div");
+  guideContainer.id = "obstacleGuideStrip";
+  guideContainer.style.cssText = [
+    "display:none",
+    "margin-top:16px",
+    "padding:12px 14px",
+    "border-radius:14px",
+    "background:rgba(7,14,28,0.88)",
+    "border:1.5px solid rgba(246,215,139,0.75)",
+    "box-shadow:0 8px 24px rgba(0,0,0,0.45)",
+    "text-align:center"
+  ].join(";");
+  if (ui.transition) {
+    ui.transition.appendChild(guideContainer);
+  }
+
   let state = "menu";
   let lastTime = 0;
   let elapsed = 0;
@@ -33,7 +50,7 @@
   let round = 0;
   let worldOffset = 0;
 
-  let spawnTimer = 1.2;
+  let spawnTimer = 0.95;
   let itemTimer = 6;
   let transitionTimer = 0;
   let transitionKind = "round";
@@ -61,7 +78,7 @@
     w: 70,
     h: 82,
     normalH: 82,
-    crouchH: 48,
+    crouchH: 44,
     vy: 0,
     onGround: true,
     crouching: false,
@@ -77,7 +94,7 @@
   const roundTitles = [
     ["마을을 지나 지붕 위로!", "크리스마스 장식과 나무를 피해 달려!"],
     ["도심의 비상계단을 올라가자!", "움직이는 발판을 점프해 지붕까지 올라가!"],
-    ["거대 눈사람이 나타났다!", "얼음 성벽과 눈보라를 피해 선물을 지켜!"]
+    ["FROST KING이 깨어났다!", "눈 언덕과 2단 점프로 장애물을 피하고 루돌프를 넘어가!"]
   ];
 
   const roundObstacleGuides = [
@@ -87,27 +104,27 @@
     ],
     [
       { type: "stocking", name: "양말", tip: "발판 위 점프" },
-      { type: "gingerbread", name: "쿠키", tip: "발판 위 점프" }
+      { type: "gingerbread", name: "진저브레드 쿠키", tip: "발판 위 점프" }
     ],
     [
       { type: "miniSnowman", name: "가시 눈사람", tip: "점프로 넘기" },
       { type: "snowball", name: "눈덩이", tip: "점프로 넘기" },
-      { type: "reindeer", name: "루돌프", tip: "위쪽 통과" },
-      { type: "iceWall", name: "얼음 성벽", tip: "2단 점프 필수" }
+      { type: "reindeer", name: "루돌프", tip: "눈 언덕 · 점프/슬라이드" },
+      { type: "iceWall", name: "얼음 성벽", tip: "2단 점프 돌파" }
     ]
   ];
 
   const roundHudNotes = [
     "장애물: 트리 · 오너먼트",
-    "장애물: 양말 · 쿠키 (발판 위 점프)",
-    "장애물: 가시 눈사람 · 눈덩이 · 루돌프 · 얼음 성벽"
+    "장애물: 양말 · 진저브레드 쿠키 (발판 위 점프)",
+    "장애물: 가시 눈사람 · 눈덩이 · 루돌프(눈 언덕/슬라이드) · 얼음 성벽(2단 점프)"
   ];
 
-  const obstacleGuideImages = {};
+  const obstacleGuideCanvases = {};
 
   const boss = {
     active: false,
-    x: 700,
+    x: 715,
     y: 205,
     phase: "idle",
     timer: 3,
@@ -124,10 +141,10 @@
 
   let endingTimer = 0;
 
-  const PLATFORM_WIDTH = 265;
+  const PLATFORM_WIDTH = 270;
   const PLATFORM_HEIGHT = 18;
   const PLATFORM_SPEED = 385;
-  const PLATFORM_GAP = 68;
+  const PLATFORM_GAP = 84;
   const ROOF_DISTANCE = 7500;
 
   function random(min, max) {
@@ -140,7 +157,7 @@
   }
 
   function currentSpeed() {
-    return [745, 1180, 815][round];
+    return [830, 1180, 940][round];
   }
 
   function updateHud() {
@@ -168,12 +185,12 @@
   function createPlatforms() {
     platforms = [];
 
-    const heights = [415, 368, 322, 365, 320, 275, 325, 282];
+    const heights = [415, 372, 330, 368, 325, 285, 335, 295];
 
     for (let i = 0; i < heights.length; i++) {
       platforms.push({
         id: i,
-        x: 50 + i * (PLATFORM_WIDTH + PLATFORM_GAP),
+        x: 45 + i * (PLATFORM_WIDTH + PLATFORM_GAP),
         y: heights[i],
         w: PLATFORM_WIDTH,
         h: PLATFORM_HEIGHT
@@ -189,7 +206,7 @@
 
   function resetBoss() {
     boss.active = false;
-    boss.x = 700;
+    boss.x = 715;
     boss.y = 205;
     boss.phase = "idle";
     boss.timer = 3;
@@ -211,7 +228,7 @@
     round = 0;
     worldOffset = 0;
 
-    spawnTimer = 1.2;
+    spawnTimer = 0.95;
     itemTimer = 6;
     transitionTimer = 0;
     transitionKind = "round";
@@ -249,21 +266,82 @@
     updateHud();
   }
 
+  function renderGuideStripForRound(targetRound) {
+    const list = roundObstacleGuides[targetRound] || [];
+    guideContainer.innerHTML = "";
+
+    if (!list.length) {
+      guideContainer.style.display = "none";
+      return;
+    }
+
+    guideContainer.style.display = "block";
+
+    const heading = document.createElement("div");
+    heading.textContent = `ROUND ${targetRound + 1} · ${roundNames[targetRound]} 주요 장애물`;
+    heading.style.cssText = "font-size:13px;font-weight:700;color:#ffe59e;margin-bottom:10px;";
+    guideContainer.appendChild(heading);
+
+    const row = document.createElement("div");
+    row.style.cssText = "display:flex;gap:10px;justify-content:center;flex-wrap:wrap;";
+
+    list.forEach(entry => {
+      const card = document.createElement("div");
+      card.style.cssText = [
+        "width:128px",
+        "padding:8px 6px",
+        "border-radius:10px",
+        "background:rgba(255,255,255,0.08)",
+        "border:1px solid rgba(255,255,255,0.16)",
+        "display:flex",
+        "flex-direction:column",
+        "align-items:center",
+        "gap:4px"
+      ].join(";");
+
+      const preview = document.createElement("canvas");
+      preview.width = 112;
+      preview.height = 72;
+      preview.style.cssText = "width:112px;height:72px;display:block;";
+      const pctx = preview.getContext("2d");
+      const srcCanvas = obstacleGuideCanvases[entry.type];
+      if (srcCanvas) {
+        pctx.drawImage(srcCanvas, 0, 0, preview.width, preview.height);
+      }
+
+      const title = document.createElement("div");
+      title.textContent = entry.name;
+      title.style.cssText = "font-size:12.5px;font-weight:700;color:#ffffff;";
+
+      const tip = document.createElement("div");
+      tip.textContent = entry.tip;
+      tip.style.cssText = "font-size:11px;font-weight:600;color:#f7dc94;";
+
+      card.appendChild(preview);
+      card.appendChild(title);
+      card.appendChild(tip);
+      row.appendChild(card);
+    });
+
+    guideContainer.appendChild(row);
+  }
+
   function openRoundTransition(targetRound) {
     round = targetRound;
     state = "transition";
     transitionKind = "round";
     transitionIntroChanged = true;
-    transitionTimer = 2.8;
+    transitionTimer = 1.35;
 
     ui.transitionRound.textContent = `ROUND ${round + 1} · ${roundNames[round]}`;
     ui.transitionTitle.textContent = roundTitles[round][0];
     ui.transitionMessage.textContent = roundTitles[round][1];
+    renderGuideStripForRound(round);
     ui.transition.classList.remove("hidden");
 
     obstacles = [];
     items = [];
-    spawnTimer = 1.3;
+    spawnTimer = round === 0 ? 0.95 : 1.25;
 
     player.floorY = GROUND;
     player.y = GROUND - player.h;
@@ -303,6 +381,7 @@
   function showEnding() {
     state = "ending";
     endingTimer = 0;
+    guideContainer.style.display = "none";
     ui.end.classList.add("hidden");
 
     obstacles = [];
@@ -313,6 +392,7 @@
   function finishGame(won) {
     state = "over";
     failed = !won;
+    guideContainer.style.display = "none";
 
     ui.endEyebrow.textContent = won ? "MERRY CHRISTMAS!" : "TRY AGAIN";
 
@@ -351,10 +431,11 @@
 
     if (player.jumpsUsed >= 2) return;
 
-    const firstJump = round === 2 ? -780 : -695;
-    const secondJump = round === 2 ? -735 : -635;
+    const firstJump = round === 2 ? -845 : -695;
+    const secondJump = round === 2 ? -800 : -635;
 
     player.vy = player.jumpsUsed === 0 ? firstJump : secondJump;
+    player.y = Math.min(player.y, player.floorY - player.h - 2);
     player.onGround = false;
     player.platformId = null;
     player.jumpsUsed++;
@@ -365,7 +446,10 @@
   function crouch(active) {
     if (state !== "playing" || round === 1) return;
 
-    player.crouching = Boolean(active && player.onGround);
+    const wantCrouch = Boolean(active && player.onGround);
+    if (player.crouching === wantCrouch) return;
+
+    player.crouching = wantCrouch;
     player.h = player.crouching ? player.crouchH : player.normalH;
 
     if (player.onGround) {
@@ -439,13 +523,13 @@
     } else if (round === 1) {
       type = r < 0.5 ? "stocking" : "gingerbread";
     } else {
-      type = r < 0.28 ? "miniSnowman"
-        : r < 0.54 ? "snowball"
-        : r < 0.76 ? "reindeer"
+      type = r < 0.24 ? "miniSnowman"
+        : r < 0.46 ? "snowball"
+        : r < 0.74 ? "reindeer"
         : "iceWall";
     }
 
-    const spawnX = round === 1 ? W + 60 : W + 140;
+    const spawnX = round === 1 ? W + 60 : W + 150;
 
     const o = {
       type,
@@ -474,7 +558,7 @@
         o.y = GROUND - o.h;
       }
 
-      if (!isClearSpawnArea(o.x, o.y, o.w, o.h, 170, 80)) {
+      if (!isClearSpawnArea(o.x, o.y, o.w, o.h, 175, 80)) {
         spawnTimer = 0.45;
         return;
       }
@@ -519,20 +603,48 @@
         o.h = 74;
         o.y = GROUND - o.h;
       } else if (type === "reindeer") {
-        o.w = 120;
-        o.h = 76;
-        o.y = GROUND - 208;
+        o.w = 122;
+        o.h = 72;
+        o.y = GROUND - 134;
       } else {
-        o.w = 130;
-        o.h = 124;
+        o.w = 148;
+        o.h = 172;
         o.y = GROUND - o.h;
       }
 
-      const padX = type === "iceWall" ? 240 : 185;
-      if (!isClearSpawnArea(o.x, o.y, o.w, o.h, padX, 90)) {
+      const padX = type === "iceWall" ? 260 : type === "reindeer" ? 235 : 195;
+      if (!isClearSpawnArea(o.x, o.y, o.w, o.h, padX, 95)) {
         spawnTimer = 0.5;
         return;
       }
+
+      obstacles.push(o);
+
+      // 루돌프 등장 시 발판으로 밟고 올라갈 수 있는 눈 언덕 생성
+      if (type === "reindeer") {
+        const stepW = 112;
+        const stepH = 26;
+        const stepX = o.x + o.w + 78;
+        const stepY = GROUND - stepH;
+
+        obstacles.push({
+          type: "snowStep",
+          x: stepX,
+          prevX: stepX,
+          y: stepY,
+          w: stepW,
+          h: stepH,
+          passed: false,
+          phase: 0,
+          floorY: GROUND,
+          spikeTriggered: false,
+          spikeTimer: 0,
+          spikeHeight: 0,
+          platformId: null
+        });
+      }
+
+      return;
     }
 
     obstacles.push(o);
@@ -543,7 +655,7 @@
     const type = types[Math.floor(Math.random() * types.length)];
 
     let floorY = GROUND;
-    let x = W + 140;
+    let x = W + 150;
     let platformId = null;
 
     if (round === 1 && platforms.length) {
@@ -565,9 +677,9 @@
       platformId = p.id;
     }
 
-    const y = floorY - random(110, 145);
+    const y = floorY - random(115, 150);
 
-    if (round !== 1 && !isClearSpawnArea(x, y, 42, 42, 150, 75)) {
+    if (round !== 1 && !isClearSpawnArea(x, y, 42, 42, 155, 80)) {
       itemTimer = 1.2;
       return;
     }
@@ -587,9 +699,9 @@
   function playerBox() {
     return {
       x: player.x + 12,
-      y: player.y + (player.crouching ? 5 : 9),
+      y: player.y + (player.crouching ? 4 : 9),
       w: player.w - 24,
-      h: player.h - (player.crouching ? 10 : 15)
+      h: player.h - (player.crouching ? 8 : 15)
     };
   }
 
@@ -611,7 +723,7 @@
     }
 
     if (o.type === "iceWall") {
-      return { x: x + 22, y: o.y + 34, w: o.w - 44, h: o.h - 34 };
+      return { x: x + 24, y: o.y + 38, w: o.w - 48, h: o.h - 38 };
     }
 
     if (o.type === "snowball") {
@@ -623,7 +735,7 @@
     }
 
     if (o.type === "reindeer") {
-      return { x: x + 16, y: o.y + 14, w: o.w - 32, h: o.h - 22 };
+      return { x: x + 16, y: o.y + 12, w: o.w - 32, h: o.h - 18 };
     }
 
     return { x: x + 10, y: o.y + 10, w: o.w - 20, h: o.h - 10 };
@@ -661,24 +773,24 @@
 
     boss.active = true;
     boss.phase = "idle";
-    boss.timer = 2.2;
-    boss.blizzardCooldown = 1;
-    boss.appearUntil = elapsed + random(7, 9);
+    boss.timer = 2.0;
+    boss.blizzardCooldown = 0.8;
+    boss.appearUntil = elapsed + random(7.5, 9.5);
 
     obstacles = [];
-    spawnTimer = 2.0;
+    spawnTimer = 1.9;
   }
 
   function updateBoss(dt) {
     if (!boss.active || boss.defeated) return;
 
-    boss.y = 205 + Math.sin(performance.now() / 500) * 5;
+    boss.y = 205 + Math.sin(performance.now() / 420) * 6;
     boss.blizzardCooldown -= dt;
 
     if (boss.blizzardCooldown <= 0 && !boss.blizzard) {
       boss.blizzard = true;
-      boss.blizzardTimer = 3.4;
-      boss.blizzardCooldown = 7.5;
+      boss.blizzardTimer = 3.2;
+      boss.blizzardCooldown = 7.0;
     }
 
     if (boss.blizzard) {
@@ -694,10 +806,10 @@
       shot.life -= dt;
 
       const shotBox = {
-        x: shot.x - 15,
-        y: shot.y - 15,
-        w: 30,
-        h: 30
+        x: shot.x - 16,
+        y: shot.y - 16,
+        w: 32,
+        h: 32
       };
 
       if (overlaps(playerBox(), shotBox)) {
@@ -718,19 +830,19 @@
 
     if (boss.phase === "idle" && boss.timer <= 0) {
       boss.phase = "warning";
-      boss.timer = 1.05;
+      boss.timer = 0.95;
       boss.aimX = player.x + player.w * 0.5;
       boss.aimY = player.y + player.h * 0.5;
     } else if (boss.phase === "warning" && boss.timer <= 0) {
       boss.phase = "attack";
       boss.timer = 0.45;
 
-      const originX = boss.x - 112;
-      const originY = boss.y + 92;
+      const originX = boss.x - 118;
+      const originY = boss.y + 88;
       const dx = boss.aimX - originX;
       const dy = boss.aimY - originY;
       const distance = Math.max(1, Math.hypot(dx, dy));
-      const speed = 720;
+      const speed = 760;
 
       boss.projectile = {
         x: originX,
@@ -742,20 +854,37 @@
       };
     } else if (boss.phase === "attack" && boss.timer <= 0) {
       boss.phase = "idle";
-      boss.timer = random(3.2, 4.5);
+      boss.timer = random(2.8, 3.8);
     }
   }
 
   function findPlatformUnderPlayer(prevBottom, currBottom) {
-    const footLeft = player.x + 12;
-    const footRight = player.x + player.w - 12;
+    const footLeft = player.x + 8;
+    const footRight = player.x + player.w - 8;
 
     for (const p of platforms) {
       const horizontalOverlap = footRight > p.x && footLeft < p.x + p.w;
-      const crossedTop = prevBottom <= p.y + 16 && currBottom >= p.y - 2 && currBottom <= p.y + 44;
+      const crossedTop = prevBottom <= p.y + 22 && currBottom >= p.y - 2 && currBottom <= p.y + 56;
 
       if (horizontalOverlap && crossedTop) {
         return p;
+      }
+    }
+
+    return null;
+  }
+
+  function findSnowStepUnderPlayer(prevBottom, currBottom) {
+    const footLeft = player.x + 10;
+    const footRight = player.x + player.w - 10;
+
+    for (const o of obstacles) {
+      if (o.type !== "snowStep") continue;
+      const horizontalOverlap = footRight > o.x && footLeft < o.x + o.w;
+      const crossedTop = prevBottom <= o.y + 18 && currBottom >= o.y - 2 && currBottom <= o.y + 38;
+
+      if (horizontalOverlap && crossedTop) {
+        return o;
       }
     }
 
@@ -803,7 +932,7 @@
       if (p.x + p.w < -10) {
         const rightmost = Math.max(...platforms.map(item => item.x));
         const latePhase = climbProgress > ROOF_DISTANCE * 0.5;
-        const extraGap = latePhase ? random(6, 16) : random(2, 12);
+        const extraGap = latePhase ? random(10, 22) : random(4, 14);
 
         p.x = Math.max(rightmost + PLATFORM_WIDTH + PLATFORM_GAP + extraGap, W + 20);
 
@@ -811,9 +940,9 @@
           .filter(item => item.x < p.x)
           .sort((a, b) => b.x - a.x)[0]?.y ?? 340;
 
-        const maxStep = latePhase ? 28 : 40;
+        const maxStep = latePhase ? 32 : 40;
         const heightChange = random(-maxStep, maxStep);
-        p.y = Math.max(260, Math.min(415, previousHeight + heightChange));
+        p.y = Math.max(265, Math.min(415, previousHeight + heightChange));
 
         obstacles = obstacles.filter(o => o.platformId !== p.id);
         items = items.filter(item => item.platformId !== p.id);
@@ -829,11 +958,9 @@
   }
 
   function updatePlayer(dt) {
-    const previousBottom = player.y + player.h;
-
     if (round === 1 && player.onGround) {
-      const footLeft = player.x + 12;
-      const footRight = player.x + player.w - 12;
+      const footLeft = player.x + 8;
+      const footRight = player.x + player.w - 8;
       const currentPlatform = platforms.find(p => p.id === player.platformId);
 
       if (
@@ -843,22 +970,42 @@
       ) {
         player.onGround = false;
         player.platformId = null;
-        player.vy = Math.max(player.vy, 40);
+        player.vy = Math.max(player.vy, 35);
       } else {
         player.floorY = currentPlatform.y;
         player.y = currentPlatform.y - player.h;
       }
+    } else if (round === 2 && player.onGround && player.floorY < GROUND) {
+      const footLeft = player.x + 10;
+      const footRight = player.x + player.w - 10;
+      const currentStep = obstacles.find(
+        o => o.type === "snowStep" && Math.abs(o.y - player.floorY) < 2
+      );
+
+      if (
+        !currentStep ||
+        footRight <= currentStep.x ||
+        footLeft >= currentStep.x + currentStep.w
+      ) {
+        player.onGround = false;
+        player.floorY = GROUND;
+        player.vy = Math.max(player.vy, 30);
+      } else {
+        player.y = currentStep.y - player.h;
+      }
     }
 
     if (!player.onGround) {
-      player.vy += 2050 * dt;
+      const prevBottom = player.y + player.h;
+      const gravity = round === 2 ? 1950 : 2050;
+      player.vy += gravity * dt;
       player.y += player.vy * dt;
 
       if (player.vy > 0) {
-        const currentBottom = player.y + player.h;
+        const currBottom = player.y + player.h;
 
         if (round === 1) {
-          const landing = findPlatformUnderPlayer(previousBottom, currentBottom);
+          const landing = findPlatformUnderPlayer(prevBottom, currBottom);
 
           if (landing) {
             player.y = landing.y - player.h;
@@ -868,26 +1015,34 @@
             player.platformId = landing.id;
             player.jumpsUsed = 0;
           }
-        } else if (currentBottom >= GROUND) {
-          player.y = GROUND - player.h;
-          player.vy = 0;
-          player.onGround = true;
-          player.floorY = GROUND;
-          player.platformId = null;
-          player.jumpsUsed = 0;
+        } else {
+          const stepLanding = round === 2 ? findSnowStepUnderPlayer(prevBottom, currBottom) : null;
+
+          if (stepLanding) {
+            player.y = stepLanding.y - player.h;
+            player.vy = 0;
+            player.onGround = true;
+            player.floorY = stepLanding.y;
+            player.platformId = null;
+            player.jumpsUsed = 0;
+          } else if (currBottom >= GROUND) {
+            player.y = GROUND - player.h;
+            player.vy = 0;
+            player.onGround = true;
+            player.floorY = GROUND;
+            player.platformId = null;
+            player.jumpsUsed = 0;
+          }
         }
       }
     } else {
       player.jumpsUsed = 0;
+      player.y = player.floorY - player.h;
     }
 
     if (round === 1 && player.y > H + 10) {
       fallGameOver();
       return;
-    }
-
-    if (player.onGround) {
-      player.y = player.floorY - player.h;
     }
 
     player.invincible = Math.max(0, player.invincible - dt);
@@ -903,6 +1058,14 @@
       }
 
       o.phase += dt * 5;
+
+      if (o.type === "snowStep") {
+        if (!o.passed && o.x + o.w < player.x) {
+          o.passed = true;
+          score += 10;
+        }
+        continue;
+      }
 
       if (o.type === "miniSnowman") {
         if (!o.spikeTriggered && o.x < player.x + 255) {
@@ -947,7 +1110,7 @@
       }
     }
 
-    obstacles = obstacles.filter(o => o.x + o.w > -80);
+    obstacles = obstacles.filter(o => o.x + o.w > -90);
   }
 
   function updateItems(dt) {
@@ -1037,7 +1200,7 @@
       if (
         transitionKind === "round" &&
         !transitionIntroChanged &&
-        transitionTimer <= 1.95
+        transitionTimer <= 0.65
       ) {
         transitionIntroChanged = true;
         ui.transitionRound.textContent =
@@ -1047,6 +1210,7 @@
       }
 
       if (transitionTimer <= 0) {
+        guideContainer.style.display = "none";
         ui.transition.classList.add("hidden");
 
         if (transitionKind === "final") {
@@ -1079,7 +1243,8 @@
       state = "transition";
       transitionKind = "final";
       transitionIntroChanged = true;
-      transitionTimer = 2.2;
+      transitionTimer = 1.35;
+      guideContainer.style.display = "none";
 
       ui.transitionRound.textContent = "ROUND 3 CLEAR";
       ui.transitionTitle.textContent = "모든 라운드 클리어!";
@@ -1133,8 +1298,8 @@
           spawnObstacle();
         }
 
-        const intervals = [1.35, 1.2, 1.35];
-        spawnTimer = random(intervals[round], intervals[round] + 0.35);
+        const intervals = [1.2, 1.2, 1.15];
+        spawnTimer = random(intervals[round], intervals[round] + 0.3);
       }
     } else {
       spawnTimer -= dt;
@@ -1164,7 +1329,7 @@
     updateHud();
   }
 
-  // 배경
+  // 하늘과 초승달
   function drawSky() {
     const gradient = ctx.createLinearGradient(0, 0, 0, H);
 
@@ -1176,21 +1341,24 @@
       gradient.addColorStop(0, "#243e69");
       gradient.addColorStop(1, "#91b5d6");
     } else {
-      gradient.addColorStop(0, "#14234f");
-      gradient.addColorStop(1, "#6489bb");
+      gradient.addColorStop(0, "#090f24");
+      gradient.addColorStop(0.65, "#192647");
+      gradient.addColorStop(1, "#2f4369");
     }
 
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, W, H);
 
-    ctx.fillStyle = round === 0 ? "#e6cb8e" : "#ffe7ae";
+    // 초승달 표현: 바깥 달 원과 겹치는 하늘색 원으로 초승달 모양을 만듦
+    const crescentMaskColor = round === 0 ? "#182b47" : round === 2 ? "#111b36" : "#446a9c";
+    ctx.fillStyle = round === 0 ? "#f0d798" : round === 2 ? "#e2ecff" : "#ffe9b3";
     ctx.beginPath();
-    ctx.arc(790, 85, 35, 0, Math.PI * 2);
+    ctx.arc(790, 86, 34, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = round === 0 ? "#8da3c2" : "#dce6f6";
+    ctx.fillStyle = crescentMaskColor;
     ctx.beginPath();
-    ctx.arc(805, 72, 32, 0, Math.PI * 2);
+    ctx.arc(805, 75, 31, 0, Math.PI * 2);
     ctx.fill();
 
     for (let i = 0; i < 55; i++) {
@@ -1237,19 +1405,13 @@
     }
   }
 
+  // 눈밭 바닥
   function drawSnowGround() {
-    ctx.fillStyle = round === 0 ? "#8fa8c2" : "#eaf3ff";
+    ctx.fillStyle = round === 0 ? "#8fa8c2" : round === 2 ? "#7590b0" : "#eaf3ff";
     ctx.fillRect(0, GROUND, W, H - GROUND);
 
-    ctx.fillStyle = round === 0 ? "#6583a3" : "#b8d2ee";
+    ctx.fillStyle = round === 0 ? "#6583a3" : round === 2 ? "#4a6382" : "#b8d2ee";
     ctx.fillRect(0, GROUND + 12, W, 8);
-
-    ctx.fillStyle = round === 0 ? "#b2c7de" : "#ffffff";
-
-    for (let x = -20; x < W + 20; x += 100) {
-      const xx = x - (worldOffset * 0.8 % 100);
-      ctx.fillRect(xx, GROUND - 4, 45, 7);
-    }
   }
 
   function drawVillageBackground() {
@@ -1453,24 +1615,25 @@
     }
   }
 
+  // 3라운드: 하늘 전반에 골고루 배치되는 구름
   function drawSkyBackground() {
     drawSky();
 
-    for (let i = 0; i < 8; i++) {
-      const x = (i * 180 - worldOffset * 0.22 + 1200) % 1200;
-      drawCloud(x, 150 + (i % 3) * 105, 1.1);
-    }
-
+    const upperSpan = W + 240;
     for (let i = 0; i < 6; i++) {
-      const x = (i * 205 - worldOffset * 0.45 + 1200) % 1200;
-      drawCloud(x, 350 + (i % 2) * 55, 0.8);
+      const baseX = i * 190;
+      const x = ((baseX - worldOffset * 0.22) % upperSpan + upperSpan) % upperSpan - 120;
+      drawCloud(x, 125 + (i % 3) * 78, 1.05);
     }
 
-    ctx.fillStyle = "#d8eaff";
-    ctx.fillRect(0, GROUND, W, H - GROUND);
+    const lowerSpan = W + 220;
+    for (let i = 0; i < 5; i++) {
+      const baseX = i * 225 + 80;
+      const x = ((baseX - worldOffset * 0.42) % lowerSpan + lowerSpan) % lowerSpan - 110;
+      drawCloud(x, 325 + (i % 2) * 48, 0.82);
+    }
 
-    ctx.fillStyle = "#a6c8ed";
-    ctx.fillRect(0, GROUND + 10, W, 8);
+    drawSnowGround();
   }
 
   function drawCloud(x, y, scale = 1) {
@@ -1478,13 +1641,13 @@
     ctx.translate(x, y);
     ctx.scale(scale, scale);
 
-    ctx.fillStyle = "#d4e7fa";
+    ctx.fillStyle = "#7a93b3";
     ctx.fillRect(0, 18, 110, 25);
     ctx.fillRect(18, 3, 34, 30);
     ctx.fillRect(48, 0, 38, 35);
     ctx.fillRect(75, 13, 25, 25);
 
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = "#9eb5d1";
     ctx.fillRect(9, 20, 90, 14);
     ctx.fillRect(24, 8, 23, 16);
     ctx.fillRect(54, 6, 25, 18);
@@ -1640,10 +1803,7 @@
     ctx.save();
     ctx.translate(0, bob);
 
-    ctx.shadowColor = "rgba(255, 226, 175, 0.35)";
-    ctx.shadowBlur = 8;
-
-    ctx.fillStyle = "#df9759";
+    ctx.fillStyle = "#dc9256";
     ctx.beginPath();
     ctx.arc(x + 24, y + 13, 13, 0, Math.PI * 2);
     ctx.fill();
@@ -1652,7 +1812,7 @@
     ctx.roundRect(x + 10, y + 24, 28, 25, 8);
     ctx.fill();
 
-    ctx.strokeStyle = "#df9759";
+    ctx.strokeStyle = "#dc9256";
     ctx.lineWidth = 9;
     ctx.lineCap = "round";
     ctx.beginPath();
@@ -1666,24 +1826,22 @@
     ctx.lineTo(x + 37, y + 56);
     ctx.stroke();
 
-    ctx.shadowBlur = 0;
-
-    ctx.fillStyle = "#fff9eb";
+    ctx.fillStyle = "#fff8eb";
     ctx.beginPath();
     ctx.arc(x + 19, y + 12, 2.3, 0, Math.PI * 2);
     ctx.arc(x + 29, y + 12, 2.3, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.strokeStyle = "#fff9eb";
+    ctx.strokeStyle = "#fff8eb";
     ctx.lineWidth = 2.2;
     ctx.beginPath();
     ctx.arc(x + 24, y + 17, 5, 0.1, Math.PI - 0.1);
     ctx.stroke();
 
-    ctx.fillStyle = "#ff5b6b";
+    ctx.fillStyle = "#67e0d2";
     ctx.fillRect(x + 13, y + 29, 22, 4.5);
 
-    ctx.fillStyle = "#ffe38c";
+    ctx.fillStyle = "#fff8eb";
     ctx.beginPath();
     ctx.arc(x + 24, y + 39, 3.2, 0, Math.PI * 2);
     ctx.fill();
@@ -1714,21 +1872,21 @@
 
     ctx.save();
 
-    ctx.fillStyle = "#9bbbd4";
+    ctx.fillStyle = "#6987a8";
     ctx.beginPath();
     ctx.ellipse(x + 38, y + 62 + bob, 26, 20, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = "#eaf8ff";
+    ctx.fillStyle = "#c8dfef";
     ctx.beginPath();
     ctx.arc(x + 38, y + 32 + bob, 19, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = "#263d59";
-    ctx.fillRect(x + 31, y + 27 + bob, 4, 5);
-    ctx.fillRect(x + 43, y + 27 + bob, 4, 5);
+    ctx.fillStyle = "#ff4655";
+    ctx.fillRect(x + 30, y + 27 + bob, 5, 5);
+    ctx.fillRect(x + 42, y + 27 + bob, 5, 5);
 
-    ctx.fillStyle = "#f09a52";
+    ctx.fillStyle = "#d96b38";
     ctx.beginPath();
     ctx.moveTo(x + 38, y + 32 + bob);
     ctx.lineTo(x + 51, y + 36 + bob);
@@ -1743,8 +1901,8 @@
       const tipY = baseY - h;
 
       ctx.globalAlpha = Math.min(1, h / 24);
-      ctx.fillStyle = "#5bbfe8";
-      ctx.strokeStyle = "#e8fbff";
+      ctx.fillStyle = "#3c9ac7";
+      ctx.strokeStyle = "#dff7ff";
       ctx.lineWidth = 2;
 
       ctx.beginPath();
@@ -1760,6 +1918,28 @@
     ctx.restore();
   }
 
+  function drawSnowStep(o) {
+    const x = o.x, y = o.y;
+
+    ctx.save();
+
+    ctx.fillStyle = "#567496";
+    ctx.beginPath();
+    ctx.roundRect(x, y + 6, o.w, o.h - 6, [12, 12, 4, 4]);
+    ctx.fill();
+
+    ctx.fillStyle = "#dceeff";
+    ctx.beginPath();
+    ctx.roundRect(x + 2, y, o.w - 4, 11, [9, 9, 4, 4]);
+    ctx.fill();
+
+    ctx.strokeStyle = "#95bde0";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x + 2, y + 1, o.w - 4, o.h - 2);
+
+    ctx.restore();
+  }
+
   function drawReindeer(o) {
     const bob = Math.sin(o.phase) * 2;
 
@@ -1767,7 +1947,7 @@
     ctx.translate(o.x + o.w, o.y + bob);
     ctx.scale(-1, 1);
 
-    ctx.strokeStyle = "#68402f";
+    ctx.strokeStyle = "#4d2b1e";
     ctx.lineWidth = 7;
     ctx.lineCap = "round";
     ctx.beginPath();
@@ -1776,45 +1956,45 @@
     ctx.moveTo(88, 39); ctx.lineTo(95, 60);
     ctx.stroke();
 
-    ctx.fillStyle = "#302b35";
+    ctx.fillStyle = "#1f1c26";
     ctx.fillRect(25, 60, 12, 6);
     ctx.fillRect(60, 60, 12, 6);
     ctx.fillRect(90, 57, 12, 6);
 
-    ctx.fillStyle = "#b9784c";
+    ctx.fillStyle = "#8f5332";
     ctx.beginPath();
     ctx.ellipse(56, 36, 40, 19, -0.04, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = "#f1d2a7";
+    ctx.fillStyle = "#d9b489";
     ctx.beginPath();
     ctx.ellipse(45, 39, 20, 10, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = "#a96843";
+    ctx.fillStyle = "#7d452a";
     ctx.beginPath();
     ctx.ellipse(91, 25, 17, 18, -0.25, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = "#f0d9b7";
+    ctx.fillStyle = "#d6b892";
     ctx.beginPath();
     ctx.ellipse(103, 34, 13, 8, 0.1, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = "#2b2935";
+    ctx.fillStyle = "#ff3b47";
     ctx.beginPath();
-    ctx.arc(98, 20, 3, 0, Math.PI * 2);
+    ctx.arc(98, 20, 3.2, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = "#e9434b";
-    ctx.shadowColor = "#ff5964";
-    ctx.shadowBlur = 10;
+    ctx.fillStyle = "#ff2938";
+    ctx.shadowColor = "#ff2938";
+    ctx.shadowBlur = 12;
     ctx.beginPath();
     ctx.arc(115, 32, 7, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.shadowBlur = 0;
-    ctx.strokeStyle = "#e9d7b4";
+    ctx.strokeStyle = "#d9c4a3";
     ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.moveTo(88, 13); ctx.lineTo(83, 1); ctx.lineTo(74, -4);
@@ -1824,48 +2004,49 @@
     ctx.restore();
   }
 
+  // 큼직한 3라운드 얼음 성벽 (2단 점프 돌파용)
   function drawIceWall(o) {
     const x = o.x, y = o.y;
 
     ctx.save();
 
-    ctx.shadowColor = "#8ceaff";
-    ctx.shadowBlur = 16;
+    ctx.shadowColor = "#58c7f2";
+    ctx.shadowBlur = 18;
 
     const g = ctx.createLinearGradient(x, y, x + o.w, y + o.h);
-    g.addColorStop(0, "#e6fbff");
-    g.addColorStop(0.35, "#72c8ed");
-    g.addColorStop(1, "#367eaf");
+    g.addColorStop(0, "#cdeeff");
+    g.addColorStop(0.45, "#4da6d4");
+    g.addColorStop(1, "#1e4b73");
 
     ctx.fillStyle = g;
-    ctx.strokeStyle = "#e8fbff";
+    ctx.strokeStyle = "#dff7ff";
     ctx.lineWidth = 4;
 
     ctx.beginPath();
-    ctx.moveTo(x + 5, y + o.h);
-    ctx.lineTo(x + 5, y + 36);
-    ctx.lineTo(x + 28, y + 14);
-    ctx.lineTo(x + 48, y + 40);
-    ctx.lineTo(x + 70, y + 8);
-    ctx.lineTo(x + 92, y + 38);
-    ctx.lineTo(x + 110, y + 16);
-    ctx.lineTo(x + o.w - 5, y + 44);
-    ctx.lineTo(x + o.w - 5, y + o.h);
+    ctx.moveTo(x + 4, y + o.h);
+    ctx.lineTo(x + 8, y + 54);
+    ctx.lineTo(x + 34, y + 18);
+    ctx.lineTo(x + 62, y + 46);
+    ctx.lineTo(x + 84, y + 6);
+    ctx.lineTo(x + 112, y + 40);
+    ctx.lineTo(x + 136, y + 22);
+    ctx.lineTo(x + o.w - 4, y + 62);
+    ctx.lineTo(x + o.w - 4, y + o.h);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
     ctx.shadowBlur = 0;
 
-    ctx.strokeStyle = "rgba(255,255,255,0.75)";
+    ctx.strokeStyle = "rgba(235, 252, 255, 0.72)";
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(x + 28, y + 14);
-    ctx.lineTo(x + 36, y + 72);
-    ctx.moveTo(x + 70, y + 8);
-    ctx.lineTo(x + 64, y + 80);
-    ctx.moveTo(x + 110, y + 16);
-    ctx.lineTo(x + 100, y + 74);
+    ctx.moveTo(x + 34, y + 18);
+    ctx.lineTo(x + 46, y + 105);
+    ctx.moveTo(x + 84, y + 6);
+    ctx.lineTo(x + 76, y + 120);
+    ctx.moveTo(x + 136, y + 22);
+    ctx.lineTo(x + 118, y + 108);
     ctx.stroke();
 
     ctx.restore();
@@ -1878,511 +2059,320 @@
     else if (o.type === "gingerbread") drawGingerbread(o);
     else if (o.type === "snowball") drawSnowball(o);
     else if (o.type === "miniSnowman") drawMiniSnowman(o);
+    else if (o.type === "snowStep") drawSnowStep(o);
     else if (o.type === "reindeer") drawReindeer(o);
     else if (o.type === "iceWall") drawIceWall(o);
   }
 
-  // 각 장애물 모양을 이미지로 미리 렌더링
+  // 각 장애물 이미지를 오프스크린 캔버스에 즉시 생성
   function buildObstacleGuideImages() {
     const allTypes = ["tree", "ornament", "stocking", "gingerbread", "miniSnowman", "snowball", "reindeer", "iceWall"];
 
     for (const type of allTypes) {
       const offscreen = document.createElement("canvas");
       offscreen.width = 140;
-      offscreen.height = 96;
-      const octx = offscreen.getContext("2d");
+      offscreen.height = 92;
+      const p = offscreen.getContext("2d");
 
-      const prevCtx = ctx;
-      const dummy = {
-        type,
-        x: 0,
-        y: 0,
-        w: type === "reindeer" ? 120 : type === "iceWall" ? 130 : 80,
-        h: type === "tree" ? 130 : type === "iceWall" ? 124 : 80,
-        phase: 0,
-        spikeHeight: 0
-      };
-
-      let scale = 0.55;
-      let tx = 35;
-      let ty = 15;
+      p.save();
 
       if (type === "tree") {
-        scale = 0.62;
-        tx = 43;
-        ty = 10;
+        p.translate(27, 4);
+        p.scale(0.64, 0.64);
+        p.fillStyle = "#69432f";
+        p.fillRect(35, 96, 16, 34);
+        [[43, 0, 5, 68, 81, 68, "#0f5b43"], [43, 34, -2, 104, 88, 104, "#0c503c"], [43, 70, -8, 128, 94, 128, "#0a4436"]].forEach(([x1, y1, x2, y2, x3, y3, col]) => {
+          p.fillStyle = col;
+          p.beginPath();
+          p.moveTo(x1, y1); p.lineTo(x2, y2); p.lineTo(x3, y3);
+          p.closePath(); p.fill();
+        });
       } else if (type === "ornament") {
-        scale = 0.85;
-        tx = 42;
-        ty = 36;
+        p.translate(38, 12);
+        p.scale(0.95, 0.95);
+        p.fillStyle = "#d7b66c";
+        p.fillRect(25, 2, 14, 12);
+        p.fillStyle = "#b82e49";
+        p.beginPath(); p.arc(32, 36, 27, 0, Math.PI * 2); p.fill();
+        p.strokeStyle = "#f6d58d"; p.lineWidth = 3; p.stroke();
       } else if (type === "stocking") {
-        scale = 0.85;
-        tx = 46;
-        ty = 26;
+        p.translate(45, 16);
+        p.scale(0.95, 0.95);
+        p.fillStyle = "#bd304b";
+        p.beginPath();
+        p.moveTo(11, 3); p.lineTo(43, 3); p.lineTo(43, 35);
+        p.quadraticCurveTo(43, 51, 28, 53); p.lineTo(8, 53);
+        p.quadraticCurveTo(-2, 50, 5, 40); p.lineTo(16, 29); p.closePath(); p.fill();
+        p.fillStyle = "#f5f1df"; p.fillRect(9, 0, 36, 12);
       } else if (type === "gingerbread") {
-        scale = 0.95;
-        tx = 47;
-        ty = 22;
+        p.translate(46, 16);
+        p.scale(1.0, 1.0);
+        p.fillStyle = "#dc9256";
+        p.beginPath(); p.arc(24, 13, 13, 0, Math.PI * 2); p.fill();
+        p.beginPath(); p.roundRect(10, 24, 28, 25, 8); p.fill();
+        p.strokeStyle = "#dc9256"; p.lineWidth = 8; p.lineCap = "round";
+        p.beginPath();
+        p.moveTo(12, 29); p.lineTo(3, 40);
+        p.moveTo(36, 29); p.lineTo(45, 40);
+        p.moveTo(17, 46); p.lineTo(11, 56);
+        p.moveTo(31, 46); p.lineTo(37, 56);
+        p.stroke();
+        p.fillStyle = "#67e0d2"; p.fillRect(13, 29, 22, 4.5);
       } else if (type === "miniSnowman") {
-        scale = 0.78;
-        tx = 40;
-        ty = 18;
+        p.translate(38, 12);
+        p.scale(0.82, 0.82);
+        p.fillStyle = "#6987a8";
+        p.beginPath(); p.ellipse(38, 62, 26, 20, 0, 0, Math.PI * 2); p.fill();
+        p.fillStyle = "#c8dfef";
+        p.beginPath(); p.arc(38, 32, 19, 0, Math.PI * 2); p.fill();
+        p.fillStyle = "#ff4655";
+        p.fillRect(30, 27, 5, 5); p.fillRect(42, 27, 5, 5);
+        p.fillStyle = "#d96b38";
+        p.beginPath(); p.moveTo(38, 32); p.lineTo(51, 36); p.lineTo(38, 39); p.closePath(); p.fill();
+        p.fillStyle = "#3c9ac7"; p.strokeStyle = "#dff7ff"; p.lineWidth = 2;
+        p.beginPath(); p.moveTo(22, 17); p.lineTo(36, -6); p.lineTo(52, 17); p.closePath(); p.fill(); p.stroke();
       } else if (type === "snowball") {
-        scale = 0.72;
-        tx = 40;
-        ty = 22;
+        p.translate(36, 14);
+        p.scale(0.78, 0.78);
+        p.fillStyle = "#a9c8e9";
+        p.beginPath(); p.arc(41, 39, 35, 0, Math.PI * 2); p.fill();
+        p.fillStyle = "#edf7ff";
+        p.beginPath(); p.arc(30, 26, 25, 0, Math.PI * 2); p.fill();
       } else if (type === "reindeer") {
-        scale = 0.62;
-        tx = 32;
-        ty = 26;
+        p.translate(106, 22);
+        p.scale(-0.62, 0.62);
+        p.strokeStyle = "#4d2b1e"; p.lineWidth = 7; p.lineCap = "round";
+        p.beginPath(); p.moveTo(35, 42); p.lineTo(31, 64); p.moveTo(63, 42); p.lineTo(66, 64); p.moveTo(88, 39); p.lineTo(95, 60); p.stroke();
+        p.fillStyle = "#8f5332"; p.beginPath(); p.ellipse(56, 36, 40, 19, -0.04, 0, Math.PI * 2); p.fill();
+        p.fillStyle = "#7d452a"; p.beginPath(); p.ellipse(91, 25, 17, 18, -0.25, 0, Math.PI * 2); p.fill();
+        p.fillStyle = "#ff2938"; p.beginPath(); p.arc(115, 32, 7, 0, Math.PI * 2); p.fill();
+        p.strokeStyle = "#d9c4a3"; p.lineWidth = 4;
+        p.beginPath(); p.moveTo(88, 13); p.lineTo(83, 1); p.lineTo(74, -4); p.moveTo(84, 5); p.lineTo(94, -4); p.stroke();
       } else if (type === "iceWall") {
-        scale = 0.56;
-        tx = 33;
-        ty = 16;
+        p.translate(30, 8);
+        p.scale(0.52, 0.48);
+        const g = p.createLinearGradient(0, 0, 148, 172);
+        g.addColorStop(0, "#cdeeff"); g.addColorStop(0.45, "#4da6d4"); g.addColorStop(1, "#1e4b73");
+        p.fillStyle = g; p.strokeStyle = "#dff7ff"; p.lineWidth = 4;
+        p.beginPath();
+        p.moveTo(4, 172); p.lineTo(8, 54); p.lineTo(34, 18); p.lineTo(62, 46);
+        p.lineTo(84, 6); p.lineTo(112, 40); p.lineTo(136, 22); p.lineTo(144, 62); p.lineTo(144, 172);
+        p.closePath(); p.fill(); p.stroke();
       }
 
-      octx.save();
-      octx.translate(tx, ty);
-      octx.scale(scale, scale);
-      // drawObstacle가 전역 ctx를 사용하므로 임시 교체
-      // eslint-disable-next-line no-unused-vars
-      const drawWithTempCtx = () => {
-        if (type === "tree") drawTree(dummy);
-        else if (type === "ornament") drawOrnament(dummy);
-        else if (type === "stocking") drawStocking(dummy);
-        else if (type === "gingerbread") drawGingerbread(dummy);
-        else if (type === "snowball") drawSnowball(dummy);
-        else if (type === "miniSnowman") drawMiniSnowman(dummy);
-        else if (type === "reindeer") drawReindeer(dummy);
-        else if (type === "iceWall") drawIceWall(dummy);
-      };
-
-      // 임시로 canvas context를 바꿔서 오프스크린에 그리기
-      Object.defineProperty(window, "__guideTempCtx", { value: octx, configurable: true });
-      const origStrokeRect = ctx.strokeRect;
-      void origStrokeRect;
-      void prevCtx;
-
-      // 직접 오프스크린 캔버스에 그리기 위해 2D 메서드 위임 프록시 사용
-      const proxy = new Proxy(octx, {
-        get(target, prop) {
-          const val = target[prop];
-          return typeof val === "function" ? val.bind(target) : val;
-        },
-        set(target, prop, value) {
-          target[prop] = value;
-          return true;
-        }
-      });
-
-      const swapCtx = fn => {
-        const saved = [
-          ctx.fillStyle, ctx.strokeStyle, ctx.lineWidth, ctx.lineCap, ctx.lineJoin,
-          ctx.globalAlpha, ctx.shadowColor, ctx.shadowBlur, ctx.font, ctx.textAlign
-        ];
-        // 오프스크린에 그리기 위해 별도 헬퍼 실행
-        void saved;
-        fn(proxy);
-      };
-
-      swapCtx(p => {
-        if (type === "tree") {
-          p.fillStyle = "#69432f";
-          p.fillRect(35, 96, 16, 34);
-          [[43, 0, 5, 68, 81, 68, "#0f5b43"], [43, 34, -2, 104, 88, 104, "#0c503c"], [43, 70, -8, 128, 94, 128, "#0a4436"]].forEach(([x1, y1, x2, y2, x3, y3, col]) => {
-            p.fillStyle = col;
-            p.beginPath();
-            p.moveTo(x1, y1); p.lineTo(x2, y2); p.lineTo(x3, y3);
-            p.closePath(); p.fill();
-          });
-        } else if (type === "ornament") {
-          p.fillStyle = "#d7b66c";
-          p.fillRect(25, 2, 14, 12);
-          p.fillStyle = "#b82e49";
-          p.beginPath(); p.arc(32, 36, 27, 0, Math.PI * 2); p.fill();
-          p.strokeStyle = "#f6d58d"; p.lineWidth = 3; p.stroke();
-        } else if (type === "stocking") {
-          p.fillStyle = "#bd304b";
-          p.beginPath();
-          p.moveTo(11, 3); p.lineTo(43, 3); p.lineTo(43, 35);
-          p.quadraticCurveTo(43, 51, 28, 53); p.lineTo(8, 53);
-          p.quadraticCurveTo(-2, 50, 5, 40); p.lineTo(16, 29); p.closePath(); p.fill();
-          p.fillStyle = "#f5f1df"; p.fillRect(9, 0, 36, 12);
-        } else if (type === "gingerbread") {
-          p.fillStyle = "#df9759";
-          p.beginPath(); p.arc(24, 13, 13, 0, Math.PI * 2); p.fill();
-          p.beginPath(); p.roundRect(10, 24, 28, 25, 8); p.fill();
-          p.strokeStyle = "#df9759"; p.lineWidth = 8; p.lineCap = "round";
-          p.beginPath();
-          p.moveTo(12, 29); p.lineTo(3, 40);
-          p.moveTo(36, 29); p.lineTo(45, 40);
-          p.moveTo(17, 46); p.lineTo(11, 56);
-          p.moveTo(31, 46); p.lineTo(37, 56);
-          p.stroke();
-          p.fillStyle = "#ff5b6b"; p.fillRect(13, 29, 22, 4);
-        } else if (type === "miniSnowman") {
-          p.fillStyle = "#9bbbd4";
-          p.beginPath(); p.ellipse(38, 62, 26, 20, 0, 0, Math.PI * 2); p.fill();
-          p.fillStyle = "#eaf8ff";
-          p.beginPath(); p.arc(38, 32, 19, 0, Math.PI * 2); p.fill();
-          p.fillStyle = "#263d59";
-          p.fillRect(31, 27, 4, 5); p.fillRect(43, 27, 4, 5);
-          p.fillStyle = "#f09a52";
-          p.beginPath(); p.moveTo(38, 32); p.lineTo(51, 36); p.lineTo(38, 39); p.closePath(); p.fill();
-        } else if (type === "snowball") {
-          p.fillStyle = "#a9c8e9";
-          p.beginPath(); p.arc(41, 39, 35, 0, Math.PI * 2); p.fill();
-          p.fillStyle = "#edf7ff";
-          p.beginPath(); p.arc(30, 26, 25, 0, Math.PI * 2); p.fill();
-        } else if (type === "reindeer") {
-          p.save(); p.translate(120, 0); p.scale(-1, 1);
-          p.strokeStyle = "#68402f"; p.lineWidth = 7; p.lineCap = "round";
-          p.beginPath(); p.moveTo(35, 42); p.lineTo(31, 64); p.moveTo(63, 42); p.lineTo(66, 64); p.moveTo(88, 39); p.lineTo(95, 60); p.stroke();
-          p.fillStyle = "#b9784c"; p.beginPath(); p.ellipse(56, 36, 40, 19, -0.04, 0, Math.PI * 2); p.fill();
-          p.fillStyle = "#a96843"; p.beginPath(); p.ellipse(91, 25, 17, 18, -0.25, 0, Math.PI * 2); p.fill();
-          p.fillStyle = "#e9434b"; p.beginPath(); p.arc(115, 32, 7, 0, Math.PI * 2); p.fill();
-          p.strokeStyle = "#e9d7b4"; p.lineWidth = 4;
-          p.beginPath(); p.moveTo(88, 13); p.lineTo(83, 1); p.lineTo(74, -4); p.moveTo(84, 5); p.lineTo(94, -4); p.stroke();
-          p.restore();
-        } else if (type === "iceWall") {
-          const g = p.createLinearGradient(0, 0, 130, 124);
-          g.addColorStop(0, "#e6fbff"); g.addColorStop(0.4, "#72c8ed"); g.addColorStop(1, "#367eaf");
-          p.fillStyle = g; p.strokeStyle = "#e8fbff"; p.lineWidth = 4;
-          p.beginPath();
-          p.moveTo(5, 124); p.lineTo(5, 36); p.lineTo(28, 14); p.lineTo(48, 40);
-          p.lineTo(70, 8); p.lineTo(92, 38); p.lineTo(110, 16); p.lineTo(125, 44); p.lineTo(125, 124);
-          p.closePath(); p.fill(); p.stroke();
-        }
-      });
-
-      octx.restore();
-
-      const img = new Image();
-      img.src = offscreen.toDataURL();
-      obstacleGuideImages[type] = img;
+      p.restore();
+      obstacleGuideCanvases[type] = offscreen;
     }
   }
 
-  // 라운드 시작 전 이미지 + 장애물 안내 패널
-  function drawRoundObstaclePreview() {
-    if (transitionKind !== "round") return;
-
-    const list = roundObstacleGuides[round] || [];
-    if (!list.length) return;
-
-    const cardW = 156;
-    const gap = 14;
-    const totalW = list.length * cardW + (list.length - 1) * gap;
-    const startX = (W - totalW) / 2;
-    const panelY = 224;
-
-    ctx.save();
-
-    ctx.fillStyle = "rgba(8, 18, 36, 0.94)";
-    ctx.beginPath();
-    ctx.roundRect(startX - 20, panelY - 38, totalW + 40, 186, 18);
-    ctx.fill();
-
-    ctx.strokeStyle = "#f6d78b";
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
-
-    ctx.font = "bold 15px sans-serif";
-    ctx.fillStyle = "#ffe59e";
-    ctx.textAlign = "left";
-    ctx.fillText(
-      `ROUND ${round + 1} · ${roundNames[round]} 장애물 가이드`,
-      startX - 4,
-      panelY - 14
-    );
-
-    list.forEach((entry, idx) => {
-      const boxX = startX + idx * (cardW + gap);
-      const boxY = panelY;
-
-      ctx.fillStyle = "rgba(255, 255, 255, 0.08)";
-      ctx.beginPath();
-      ctx.roundRect(boxX, boxY, cardW, 128, 12);
-      ctx.fill();
-
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-
-      const img = obstacleGuideImages[entry.type];
-      if (img && img.complete) {
-        ctx.drawImage(img, boxX + (cardW - 110) / 2, boxY + 6, 110, 74);
-      }
-
-      ctx.font = "bold 13px sans-serif";
-      ctx.fillStyle = "#ffffff";
-      ctx.textAlign = "center";
-      ctx.fillText(entry.name, boxX + cardW / 2, boxY + 96);
-
-      ctx.font = "11.5px sans-serif";
-      ctx.fillStyle = "#f7dc94";
-      ctx.fillText(entry.tip, boxX + cardW / 2, boxY + 114);
-    });
-
-    ctx.restore();
-  }
-
-  // 각진 얼음 조각 형태의 거대 눈사람 보스
+  // 위협적인 분위기의 거대 얼음 보스(FROST KING)
   function drawGiantSnowman() {
     if (!boss.active || boss.defeated) return;
 
     const x = boss.x, y = boss.y;
-    const glow = 0.55 + Math.sin(performance.now() / 260) * 0.12;
+    const pulse = 0.65 + Math.sin(performance.now() / 190) * 0.2;
 
     ctx.save();
     ctx.translate(x, y);
 
-    const aura = ctx.createRadialGradient(0, 65, 28, 0, 65, 185);
-    aura.addColorStop(0, `rgba(160,235,255,${glow * 0.34})`);
-    aura.addColorStop(1, "rgba(80,160,255,0)");
+    const aura = ctx.createRadialGradient(0, 50, 20, 0, 50, 205);
+    aura.addColorStop(0, `rgba(220, 38, 68, ${pulse * 0.28})`);
+    aura.addColorStop(0.55, `rgba(48, 92, 148, ${pulse * 0.26})`);
+    aura.addColorStop(1, "rgba(10, 16, 32, 0)");
 
     ctx.fillStyle = aura;
     ctx.beginPath();
-    ctx.ellipse(0, 75, 185, 190, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 60, 205, 200, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    const bodyGrad = ctx.createLinearGradient(-85, 20, 90, 190);
-    bodyGrad.addColorStop(0, "#f4fdff");
-    bodyGrad.addColorStop(0.38, "#bcecff");
-    bodyGrad.addColorStop(1, "#4e9bd0");
+    const bodyGrad = ctx.createLinearGradient(-90, 25, 95, 195);
+    bodyGrad.addColorStop(0, "#7b9bb8");
+    bodyGrad.addColorStop(0.45, "#344e6e");
+    bodyGrad.addColorStop(1, "#142036");
 
     ctx.fillStyle = bodyGrad;
-    ctx.strokeStyle = "#e8fbff";
-    ctx.lineWidth = 5;
-
-    ctx.beginPath();
-    ctx.moveTo(-55, 38);
-    ctx.lineTo(-82, 64);
-    ctx.lineTo(-92, 112);
-    ctx.lineTo(-72, 160);
-    ctx.lineTo(-38, 190);
-    ctx.lineTo(38, 190);
-    ctx.lineTo(72, 160);
-    ctx.lineTo(92, 112);
-    ctx.lineTo(82, 64);
-    ctx.lineTo(55, 38);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = "rgba(255,255,255,0.48)";
-    ctx.beginPath();
-    ctx.moveTo(-55, 38);
-    ctx.lineTo(-8, 62);
-    ctx.lineTo(-38, 190);
-    ctx.lineTo(-72, 160);
-    ctx.lineTo(-92, 112);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = "rgba(55,135,190,0.28)";
-    ctx.beginPath();
-    ctx.moveTo(55, 38);
-    ctx.lineTo(8, 62);
-    ctx.lineTo(38, 190);
-    ctx.lineTo(72, 160);
-    ctx.lineTo(92, 112);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.strokeStyle = "rgba(255,255,255,0.7)";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(-8, 62);
-    ctx.lineTo(-38, 190);
-    ctx.moveTo(8, 62);
-    ctx.lineTo(38, 190);
-    ctx.moveTo(-82, 64);
-    ctx.lineTo(-25, 100);
-    ctx.lineTo(-8, 62);
-    ctx.moveTo(82, 64);
-    ctx.lineTo(25, 100);
-    ctx.lineTo(8, 62);
-    ctx.stroke();
-
-    const headGrad = ctx.createLinearGradient(-55, -65, 55, 55);
-    headGrad.addColorStop(0, "#f6ffff");
-    headGrad.addColorStop(0.5, "#c7f0ff");
-    headGrad.addColorStop(1, "#72b8e1");
-
-    ctx.fillStyle = headGrad;
-    ctx.strokeStyle = "#f4fdff";
+    ctx.strokeStyle = "#8ab4d6";
     ctx.lineWidth = 4;
 
     ctx.beginPath();
-    ctx.moveTo(-42, -35);
-    ctx.lineTo(-35, -55);
-    ctx.lineTo(0, -68);
-    ctx.lineTo(35, -55);
-    ctx.lineTo(45, -30);
-    ctx.lineTo(48, 15);
-    ctx.lineTo(25, 48);
-    ctx.lineTo(-25, 48);
-    ctx.lineTo(-48, 15);
+    ctx.moveTo(-58, 36);
+    ctx.lineTo(-92, 68);
+    ctx.lineTo(-100, 118);
+    ctx.lineTo(-76, 168);
+    ctx.lineTo(-36, 192);
+    ctx.lineTo(36, 192);
+    ctx.lineTo(76, 168);
+    ctx.lineTo(100, 118);
+    ctx.lineTo(92, 68);
+    ctx.lineTo(58, 36);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = "rgba(255,255,255,0.42)";
+    ctx.strokeStyle = "rgba(180, 218, 245, 0.45)";
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.moveTo(-42, -35);
-    ctx.lineTo(0, -68);
-    ctx.lineTo(-4, 5);
-    ctx.lineTo(-25, 48);
-    ctx.lineTo(-48, 15);
-    ctx.closePath();
-    ctx.fill();
+    ctx.moveTo(-12, 58);
+    ctx.lineTo(-34, 126);
+    ctx.lineTo(-20, 188);
+    ctx.moveTo(16, 58);
+    ctx.lineTo(38, 122);
+    ctx.lineTo(24, 188);
+    ctx.stroke();
 
-    ctx.fillStyle = "rgba(58,139,195,0.28)";
-    ctx.beginPath();
-    ctx.moveTo(0, -68);
-    ctx.lineTo(35, -55);
-    ctx.lineTo(45, -30);
-    ctx.lineTo(48, 15);
-    ctx.lineTo(25, 48);
-    ctx.lineTo(-4, 5);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = "#8fe7ff";
-    ctx.strokeStyle = "#eaffff";
+    ctx.fillStyle = "#243854";
+    ctx.strokeStyle = "#94bddc";
     ctx.lineWidth = 3;
-
     ctx.beginPath();
-    ctx.moveTo(-48, -43);
-    ctx.lineTo(-42, -83);
-    ctx.lineTo(-19, -61);
-    ctx.lineTo(0, -108);
-    ctx.lineTo(18, -62);
-    ctx.lineTo(43, -86);
-    ctx.lineTo(48, -42);
+    ctx.moveTo(-76, 86);
+    ctx.lineTo(-124, 68);
+    ctx.lineTo(-144, 24);
+    ctx.lineTo(-114, 52);
+    ctx.lineTo(-82, 106);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    ctx.strokeStyle = "rgba(255,255,255,0.8)";
-    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(-42, -83);
-    ctx.lineTo(-22, -46);
-    ctx.moveTo(0, -108);
-    ctx.lineTo(0, -45);
-    ctx.moveTo(43, -86);
-    ctx.lineTo(22, -46);
+    ctx.moveTo(76, 86);
+    ctx.lineTo(124, 68);
+    ctx.lineTo(144, 24);
+    ctx.lineTo(114, 52);
+    ctx.lineTo(82, 106);
+    ctx.closePath();
+    ctx.fill();
     ctx.stroke();
 
-    ctx.strokeStyle = "#24415f";
-    ctx.lineWidth = 9;
+    const headGrad = ctx.createLinearGradient(-52, -68, 52, 48);
+    headGrad.addColorStop(0, "#8aaac7");
+    headGrad.addColorStop(0.55, "#385273");
+    headGrad.addColorStop(1, "#16233b");
+
+    ctx.fillStyle = headGrad;
+    ctx.strokeStyle = "#9ac3e3";
+    ctx.lineWidth = 3.5;
+
+    ctx.beginPath();
+    ctx.moveTo(-44, -34);
+    ctx.lineTo(-34, -56);
+    ctx.lineTo(0, -68);
+    ctx.lineTo(34, -56);
+    ctx.lineTo(44, -34);
+    ctx.lineTo(48, 16);
+    ctx.lineTo(24, 48);
+    ctx.lineTo(-24, 48);
+    ctx.lineTo(-48, 16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#2b4769";
+    ctx.strokeStyle = "#b8def7";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-46, -42);
+    ctx.lineTo(-50, -94);
+    ctx.lineTo(-22, -62);
+    ctx.lineTo(0, -118);
+    ctx.lineTo(22, -62);
+    ctx.lineTo(50, -94);
+    ctx.lineTo(46, -42);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = "#0b111e";
+    ctx.lineWidth = 8;
     ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.moveTo(-43, -20);
-    ctx.lineTo(-17, -12);
-    ctx.moveTo(43, -20);
-    ctx.lineTo(17, -12);
+    ctx.moveTo(-42, -22);
+    ctx.lineTo(-14, -8);
+    ctx.moveTo(42, -22);
+    ctx.lineTo(14, -8);
     ctx.stroke();
 
-    ctx.shadowColor = "#ff263f";
-    ctx.shadowBlur = 18;
-    ctx.fillStyle = "#8f102c";
+    ctx.shadowColor = "#ff1e38";
+    ctx.shadowBlur = 22;
+    ctx.fillStyle = "#ff243b";
     ctx.beginPath();
-    ctx.ellipse(-23, -2, 10, 7, -0.12, 0, Math.PI * 2);
-    ctx.ellipse(23, -2, 10, 7, 0.12, 0, Math.PI * 2);
+    ctx.ellipse(-22, 0, 10, 6.5, 0.14, 0, Math.PI * 2);
+    ctx.ellipse(22, 0, 10, 6.5, -0.14, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#ffe5e8";
+    ctx.beginPath();
+    ctx.arc(-22, 0, 2.8, 0, Math.PI * 2);
+    ctx.arc(22, 0, 2.8, 0, Math.PI * 2);
     ctx.fill();
     ctx.shadowBlur = 0;
 
-    ctx.fillStyle = "#3b91c4";
+    ctx.fillStyle = "#4d7aa3";
     ctx.beginPath();
-    ctx.moveTo(-4, 10);
+    ctx.moveTo(-5, 10);
     ctx.lineTo(0, 2);
-    ctx.lineTo(5, 12);
-    ctx.lineTo(15, 18);
-    ctx.lineTo(2, 24);
+    ctx.lineTo(6, 12);
+    ctx.lineTo(14, 17);
+    ctx.lineTo(0, 22);
     ctx.closePath();
     ctx.fill();
 
-    ctx.fillStyle = "#243d59";
+    ctx.fillStyle = "#090e1a";
     ctx.beginPath();
-    ctx.moveTo(-27, 32);
-    ctx.lineTo(0, 39);
-    ctx.lineTo(28, 30);
-    ctx.lineTo(22, 49);
-    ctx.lineTo(-19, 49);
+    ctx.moveTo(-28, 31);
+    ctx.lineTo(-14, 27);
+    ctx.lineTo(-4, 34);
+    ctx.lineTo(7, 26);
+    ctx.lineTo(18, 33);
+    ctx.lineTo(29, 29);
+    ctx.lineTo(22, 46);
+    ctx.lineTo(-22, 46);
     ctx.closePath();
     ctx.fill();
-
-    ctx.fillStyle = "#f4fdff";
-    ctx.fillRect(-16, 38, 32, 7);
-
-    ctx.strokeStyle = "#8bdfff";
-    ctx.lineWidth = 15;
-    ctx.lineCap = "square";
-    ctx.beginPath();
-    ctx.moveTo(-68, 92);
-    ctx.lineTo(-105, 75);
-    ctx.lineTo(-132, 38);
-    ctx.moveTo(68, 92);
-    ctx.lineTo(105, 75);
-    ctx.lineTo(132, 38);
-    ctx.stroke();
-
-    ctx.strokeStyle = "#e8fbff";
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(-105, 75);
-    ctx.lineTo(-132, 38);
-    ctx.moveTo(105, 75);
-    ctx.lineTo(132, 38);
-    ctx.stroke();
 
     ctx.restore();
 
     ctx.textAlign = "center";
-    ctx.font = "bold 20px sans-serif";
+    ctx.font = "bold 21px sans-serif";
     ctx.lineWidth = 4;
-    ctx.strokeStyle = "#214d78";
-    ctx.strokeText("FROST KING", x, y - 130);
-    ctx.fillStyle = "#e9fbff";
-    ctx.fillText("FROST KING", x, y - 130);
+    ctx.strokeStyle = "#120912";
+    ctx.strokeText("FROST KING", x, y - 134);
+    ctx.fillStyle = "#ff7a88";
+    ctx.fillText("FROST KING", x, y - 134);
   }
 
   function drawIceWarning() {
     if (!boss.active || boss.phase !== "warning") return;
 
-    const originX = boss.x - 112;
-    const originY = boss.y + 92;
-    const pulse = 0.45 + Math.sin(performance.now() / 75) * 0.2;
+    const originX = boss.x - 118;
+    const originY = boss.y + 88;
+    const pulse = 0.5 + Math.sin(performance.now() / 70) * 0.25;
 
     ctx.save();
-    ctx.setLineDash([10, 9]);
+    ctx.setLineDash([10, 8]);
     ctx.lineWidth = 4;
-    ctx.strokeStyle = `rgba(147,235,255,${pulse})`;
+    ctx.strokeStyle = `rgba(255, 72, 92, ${pulse})`;
     ctx.beginPath();
     ctx.moveTo(originX, originY);
     ctx.lineTo(boss.aimX, boss.aimY);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    ctx.fillStyle = `rgba(111,220,255,${pulse})`;
+    ctx.fillStyle = `rgba(255, 58, 82, ${pulse})`;
     ctx.beginPath();
-    ctx.arc(boss.aimX, boss.aimY, 17, 0, Math.PI * 2);
+    ctx.arc(boss.aimX, boss.aimY, 18, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.strokeStyle = "#effdff";
+    ctx.strokeStyle = "#ffd6dc";
     ctx.lineWidth = 3;
     ctx.stroke();
 
     ctx.font = "bold 16px sans-serif";
     ctx.textAlign = "center";
     ctx.lineWidth = 4;
-    ctx.strokeStyle = "#174b75";
-    ctx.strokeText("조준 중! 발사 전에 이동하세요", boss.aimX, boss.aimY - 28);
-    ctx.fillStyle = "#ffffff";
-    ctx.fillText("조준 중! 발사 전에 이동하세요", boss.aimX, boss.aimY - 28);
+    ctx.strokeStyle = "#210912";
+    ctx.strokeText("위험 조준! 즉시 회피하세요", boss.aimX, boss.aimY - 28);
+    ctx.fillStyle = "#ff9ea8";
+    ctx.fillText("위험 조준! 즉시 회피하세요", boss.aimX, boss.aimY - 28);
 
     ctx.restore();
   }
@@ -2396,19 +2386,19 @@
     ctx.translate(shot.x, shot.y);
     ctx.rotate(shot.rotation);
 
-    ctx.shadowColor = "#8ceaff";
-    ctx.shadowBlur = 22;
-    ctx.fillStyle = "#8fe7ff";
-    ctx.strokeStyle = "#f2ffff";
+    ctx.shadowColor = "#ff3b56";
+    ctx.shadowBlur = 20;
+    ctx.fillStyle = "#9ad8f5";
+    ctx.strokeStyle = "#ff6b7d";
     ctx.lineWidth = 3;
 
     ctx.beginPath();
-    ctx.moveTo(24, 0);
-    ctx.lineTo(2, -15);
-    ctx.lineTo(-19, -8);
+    ctx.moveTo(26, 0);
+    ctx.lineTo(2, -16);
+    ctx.lineTo(-20, -9);
     ctx.lineTo(-12, 0);
-    ctx.lineTo(-19, 8);
-    ctx.lineTo(2, 15);
+    ctx.lineTo(-20, 9);
+    ctx.lineTo(2, 16);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -2425,15 +2415,15 @@
     ctx.save();
 
     const fog = ctx.createLinearGradient(0, 0, W, H);
-    fog.addColorStop(0, `rgba(210,237,250,${0.48 * pulse})`);
-    fog.addColorStop(0.45, `rgba(230,246,255,${0.68 * pulse})`);
-    fog.addColorStop(1, `rgba(185,220,243,${0.54 * pulse})`);
+    fog.addColorStop(0, `rgba(145,180,210,${0.46 * pulse})`);
+    fog.addColorStop(0.45, `rgba(185,212,232,${0.62 * pulse})`);
+    fog.addColorStop(1, `rgba(120,155,188,${0.52 * pulse})`);
 
     ctx.fillStyle = fog;
     ctx.fillRect(0, 0, W, H);
 
     ctx.globalAlpha = 0.78;
-    ctx.strokeStyle = "#ffffff";
+    ctx.strokeStyle = "#e9f4ff";
     ctx.lineWidth = 3;
 
     const time = performance.now() * 0.9;
@@ -2448,27 +2438,6 @@
       ctx.lineTo(x - length, y + length * 0.32);
       ctx.stroke();
     }
-
-    ctx.globalAlpha = 0.48;
-    ctx.fillStyle = "#f8fdff";
-
-    for (let i = 0; i < 20; i++) {
-      const x = (i * 83 + time * 0.35) % (W + 100) - 50;
-      const y = (i * 59 + time * 0.17) % H;
-
-      ctx.beginPath();
-      ctx.ellipse(x, y, 18 + (i % 3) * 8, 8 + (i % 4) * 4, -0.3, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    const centerFog = ctx.createRadialGradient(W / 2, H / 2, 70, W / 2, H / 2, 430);
-    centerFog.addColorStop(0, "rgba(240,250,255,0.12)");
-    centerFog.addColorStop(0.7, "rgba(238,249,255,0.26)");
-    centerFog.addColorStop(1, "rgba(225,243,255,0.08)");
-
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = centerFog;
-    ctx.fillRect(0, 0, W, H);
 
     ctx.restore();
   }
@@ -2511,7 +2480,7 @@
 
     if (player.crouching) {
       ctx.translate(x, y + player.h);
-      ctx.scale(1, 0.68);
+      ctx.scale(1.12, 0.58);
       ctx.translate(-x, -(y + player.h));
     }
 
@@ -2639,11 +2608,11 @@
     if (round === 2 && boss.blizzard) {
       ctx.textAlign = "center";
       ctx.font = "bold 25px sans-serif";
-      ctx.fillStyle = "#ffffff";
-      ctx.strokeStyle = "#39729b";
+      ctx.fillStyle = "#ff9ea8";
+      ctx.strokeStyle = "#190c18";
       ctx.lineWidth = 4;
-      ctx.strokeText("눈보라가 몰아친다!", W / 2, 85);
-      ctx.fillText("눈보라가 몰아친다!", W / 2, 85);
+      ctx.strokeText("얼음 폭풍이 몰아친다!", W / 2, 85);
+      ctx.fillText("얼음 폭풍이 몰아친다!", W / 2, 85);
     }
 
     ctx.restore();
@@ -2816,13 +2785,14 @@
     const bob = Math.sin(endingTimer * 3) * 2;
     drawSantaCharacter(490, 215 + bob);
 
+    // 선물 상자는 썰매 앞쪽·우측 영역에 쌓여 산타 얼굴(x:490~626, y:215~320)을 가리지 않도록 배치
     const gifts = [
-      { x: 0, y: 0, delay: 0.2, scale: 0.82 },
-      { x: 68, y: -3, delay: 0.45, scale: 0.78 },
-      { x: 135, y: -1, delay: 0.7, scale: 0.85 },
-      { x: 36, y: -57, delay: 0.95, scale: 0.72 },
-      { x: 105, y: -55, delay: 1.2, scale: 0.75 },
-      { x: 174, y: -52, delay: 1.45, scale: 0.7 }
+      { x: 325, y: 300, delay: 0.2, scale: 0.78 },
+      { x: 386, y: 302, delay: 0.45, scale: 0.75 },
+      { x: 655, y: 300, delay: 0.7, scale: 0.78 },
+      { x: 716, y: 302, delay: 0.95, scale: 0.74 },
+      { x: 352, y: 256, delay: 1.2, scale: 0.68 },
+      { x: 682, y: 256, delay: 1.45, scale: 0.68 }
     ];
 
     gifts.forEach((gift, index) => {
@@ -2832,11 +2802,11 @@
       const startX = 970 + index * 18;
       const startY = 250 + index * 8;
 
-      const targetX = 345 + gift.x;
-      const targetY = 300 + gift.y;
+      const targetX = gift.x;
+      const targetY = gift.y;
 
       const x = startX + (targetX - startX) * eased;
-      const y = startY + (targetY - startY) * eased - Math.sin(progress * Math.PI) * 45;
+      const y = startY + (targetY - startY) * eased - Math.sin(progress * Math.PI) * 35;
 
       drawGiftCharacter(x, y + bob, gift.scale);
     });
@@ -2897,15 +2867,13 @@
   }
 
   function drawTransitionGame() {
-    const duration = transitionKind === "round" ? 2.8 : 2.2;
+    const duration = transitionKind === "round" ? 1.35 : 1.35;
     const progress = Math.max(0, Math.min(1, 1 - transitionTimer / duration));
 
     ctx.save();
     ctx.globalAlpha = Math.max(0.45, 1 - progress * 0.25);
     drawGame();
     ctx.restore();
-
-    drawRoundObstaclePreview();
   }
 
   function render() {
@@ -2942,6 +2910,8 @@
     if (["arrowup", "arrowdown", " "].includes(key)) {
       event.preventDefault();
     }
+
+    if (event.repeat) return;
 
     if (key === "r") {
       if (state === "menu" || state === "over") {
